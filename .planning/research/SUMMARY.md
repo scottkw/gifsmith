@@ -1,236 +1,201 @@
-# Project Research Summary
+# Project Research Summary: Gifsmith v1.1 "Drag & Discover"
 
-**Project:** Gifsmith
-**Domain:** macOS menu-bar / global-hotkey GIF search launcher (standalone Go + Wails port of the Raycast "GIF Search" extension)
-**Researched:** 2026-10-17
-**Confidence:** MEDIUM-HIGH (stack, provider rules, and extension inventory verified against primary sources and probes; native panel/paste/per-app behavior unproven until the spike)
+**Project:** Gifsmith (shipped v1.0.0, 2026-10-20)
+**Domain:** macOS menu bar / global-hotkey GIF launcher, additions only
+**Researched:** 2026-12-29
+**Confidence:** MEDIUM. Source, vendor docs and Wails source were read carefully. No native behaviour was run: no app launch, no synthetic input, no live API keys. v1.0 research is in git history.
 
 ## Executive Summary
 
-Gifsmith is a launcher-class utility: a hotkey reveals a warm, hidden, non-activating floating panel; the user types, sees an animated grid from one provider at a time, and presses Enter to put a GIF *file* on the pasteboard (or paste it into the app they were already in). The core loop only works if the native shell behaves — the panel must take typed input without activating Gifsmith, appear over full-screen apps, and leave the previous app focused. Wails v3 (`v3.0.0-beta.30`, pinned exactly) ships almost the entire launcher shell (NSPanel, non-activating, accessory policy, Carbon global shortcut, tray, autostart), shrinking our own cgo to four things: file-URL pasteboard write, CGEvent ⌘V, Accessibility check, and frontmost-app query. Wails v2 cannot do this product, so "prefer v3 if stable" resolves to "v3 beta, pinned, with rationale recorded as a Key Decision."
+v1.1 adds five things to a shipped app: drag a GIF out of the panel, search suggestions, a Cmd+Y full-size preview, a per-provider request-budget indicator, and Recents in the menu bar. It also clears the v1.0 leftovers and prepares Klipy file actions behind a gate that stays off until Klipy gives written clearance. Nothing needs a new dependency. The work is our own AppKit cgo (about 60 lines for drag), Go code in the existing packages, and Svelte changes.
 
-The recommended build is Go domain packages that never import Wails (providers, searchcache, library, gifcache, imaging, action orchestrator) behind thin Wails services and a tiny `platform` interface (darwin/stub/fake), with a Svelte 5 + Vite 8 + TS frontend rendering a virtualized, hand-built keyboard-first grid. All provider HTTP lives in Go so keys never reach the webview and errors can be redacted in one place. The extension's provider models target Raycast's proxy, not the real APIs — they are a behavior reference only; Klipy and GIPHY Clips need new mappers, and favorites/recents must store metadata snapshots rather than ID lists.
+The headline feature is drag-out, and it is the one real unknown. Wails has no drag source, so we write an `NSDraggingSession` with a file-URL item. That is the same payload that already pastes animated GIFs in Messages, Notes, Mail and TextEdit. The hard part is the panel: it is non-activating and floats over the drop target, and `HideOnFocusLost` would hide it mid-drag. The fix is a `RegisterHook` on `WindowLostFocus` that cancels only while a drag is active. The drag must use its own staging slot, because the clipboard store's `Sweep` would delete the file the clipboard points at. The drag must be copy-only, and it must pass the Klipy gate first. Drag is the only item with a go/no-go spike, and it must be run by the user on the Mac.
 
-The dominant risks are (1) native feasibility — non-activating panel input, full-screen overlay, and ⌘V synthesis are unproven on macOS 27, hence the spike as a hard go/no-go gate; (2) provider terms and quotas — both vendors forbid storing media, blending providers, reordering results, and omitting attribution, and free keys are capped at 100 calls/hour; (3) dependency churn — Wails v3 is a nightly-snapshot beta; and (4) signing/permission identity — TCC grants and Keychain are bound to code signature, so dev builds must be signed with the Developer ID identity from day one. Mitigations are cheap if designed in early: explicit compliance posture, a request budgeter, a pinned beta, a signed dev loop, and a throwaway notarized build in the spike.
+The discovery features are lower risk and mostly browser-testable. Recent-search chips that match as you type cost no requests. Provider suggestions are the open question: GIPHY and Klipy document a 100-requests-per-hour cap on test keys, and it is not verified whether suggestion endpoints count against it. A per-provider request counter at the single HTTP choke point (`httpx.GetJSON`) is needed before suggestions, both for headroom and for the indicator. Two rules limit the design: GIPHY's current docs forbid caching responses and media URLs (which v1.0 already does in memory and in saved recents), and Klipy forbids keeping copies. Both need user decisions, listed below.
 
-## Conflict Resolutions (where researchers disagreed)
-
-| Topic | Disagreement | Resolution |
-|-------|--------------|------------|
-| Square crop | PITFALLS worried about Plan9-palette re-quantization / delta frames; STACK *probed* `SubImage` on paletted frames + re-based rects + own palettes + `EncodeAll` → 0 pixel mismatches on 5 real GIFs. | **Use the verified STACK approach: geometry-only crop on paletted frames, pure `image/gif`.** No RGBA conversion, no re-quantization. Handle the one trap STACK found: frames fully outside the window need a fully transparent placeholder (or folded delay). Keep PITFALLS' golden-corpus test (frame count, delays, loop count, per-pixel diff) and a size/frame cap. Clips (MP4) excluded. |
-| Favorites media cache | ARCHITECTURE designed cache-on-favorite; FEATURES D-8 and PITFALLS 2 say both vendors forbid storing/mirroring media. | **No persistent byte cache in v1.** Temp staging files only for the pasteboard file URL / saved download, in `Caches/Gifsmith/staging/<sha1(provider:id)>/<name>`, swept on launch and by age (~24h, never immediately after paste); Klipy staging deleted eagerly (next copy / quit). Favorites persist **metadata snapshots only**. Offline-media cache is a post-v1 opt-in with disclosure. `gifcache` keeps resolve/staging/download, drops the favorites-cache branch. |
-| Aggregate Favorites/Recents | Extension interleaves providers; vendor terms prohibit blending in one grid. | **Per-provider tabs/sections only**, each carrying its provider's attribution. |
-| Global hotkey | `golang.design/x/hotkey` vs Wails built-in. | **Wails v3 `app.GlobalShortcut` (Carbon).** x/hotkey's macOS backend is a CGEventTap needing Accessibility — breaks "copy works without it." Register after the app is running so rejection errors are returned (PITFALLS); default to a three-modifier combo; tray "Open Gifsmith" is the hotkey-free fallback. |
-| Frontend framework | ARCHITECTURE sketched React, deferred to STACK. | **Svelte 5** (official Wails template), `@tanstack/svelte-virtual`, small hand-rolled paging store (not TanStack Query). |
-| Keyboard paging | FEATURES KB-4 vs STACK IntersectionObserver. | Both: fetch next page when the **selected index** is within 1–2 rows of the end, and keep the sentinel for mouse/scroll users. |
-| Result dedupe | Extension dedupes across pages; vendors forbid filtering. | Dedupe only same-id-on-same-page, **never dedupe Klipy**, never re-rank live results; frecency applies only to the user's own Favorites. |
-| Provider HTTP location | PITFALLS 20: Go ignores macOS system proxy/PAC. | **Keep Go** (keys out of webview, central rate limiting); add a Settings diagnostics line and decide on `SCDynamicStoreCopyProxies` support in the provider phase. |
-| Keychain argv exposure | PITFALLS flagged a possible `ps` leak. | STACK read v0.2.8 source: secret goes via stdin. **Use `zalando/go-keyring` v0.2.8** behind a `SecretStore` interface. |
-| Clips / Klipy lookup | No reliable by-id route for either. | Snapshot-first library; `Lookup` is an optional best-effort refresh. Klipy uses `slug` as the stable id. |
+Three decisions are settled by the orchestrator's source checks and are recorded here so the roadmap does not reopen them: `HideOnFocusLost` can be suppressed with a hook on beta.30; Wails v3.2.0 exists and fixes two advisories; and the `CancelledRejectionError` cannot be caught in the frontend, so the fix goes in Go (or in the frontend's `.cancel()` calls, see Open Items).
 
 ## Key Findings
 
-### Recommended Stack
+### Recommended Stack (STACK.md)
 
-Go (≥ 1.25; 1.27.2 installed) with **Wails v3 `v3.0.0-beta.30` pinned exactly** in `go.mod`, the `wails3` CLI pinned (`go install ...@v3.0.0-beta.30`; the existing `~/go/bin/wails` is v2 — leave it), and `@wailsio/runtime@3.0.0-beta.30`. Never `@latest` (resolves to the newest nightly). Frontend Svelte 5.57.2 + TS 5.9 + Vite 8.3.4, **pnpm from the first command** (template Taskfile defaults to npm; mixing failed in the probe). Wails-specific code is confined to a thin `internal/shell` package.
+No new Go or npm dependencies. Changes are additive: `NSDraggingSession` and `NSDraggingSource` in `internal/platform` (deployment target 13.0 unchanged), a stdlib request-counter slice, the existing Wails `Menu` for Recents, and Svelte for the overlay, suggestion chips and drag gesture.
 
-**Core technologies:**
-- Wails v3 beta.30 — shell, tray, NSPanel, global shortcut, autostart, bindings
-- Own cgo/ObjC (one `internal/platform` package, build-tagged `darwin && !server`, with a stub) — `NSPasteboard writeObjects:@[fileURL]` (probe-verified), CGEvent ⌘V, `AXIsProcessTrustedWithOptions` / `CGPreflightPostEventAccess`, `NSWorkspace frontmostApplication`
-- `image/gif` (stdlib) — lossless square crop (verified)
-- `zalando/go-keyring` v0.2.8 — Keychain keys, no cgo, survives ad-hoc rebuilds
-- JSON files with atomic write under `os.UserConfigDir()` — settings and library; no SQLite
-- `golang.org/x/time/rate` — client-side budgeter for 100/hour caps
-- Svelte 5 + `@tanstack/svelte-virtual` — virtualization is a correctness requirement
-- Sign/notarize via `wails3 task darwin:sign:notarize` with the Developer ID identity already in the keychain (`Developer ID Application: Ken Scott (S2K7P43927)`)
+**Core choices:**
+- **Drag payload**: `NSDraggingItem` with an `NSURL` file URL, not a file promise (receivers see an ordinary file) and not HTML5 drag (that would send the preview rendition and bypass the gate). Wails has no drag API in beta.30 or 3.2.0.
+- **Drag operation mask**: Copy outside the app, None inside it. Never Move or Every.
+- **Recents**: rebuild the submenu with `Destroy()` (not `Clear()`, which leaks `NSMenuItem`s on beta.30), serialised by a mutex. Text only, no thumbnails.
+- **Budget**: count locally, in one place, as a rolling 60-minute list of timestamps persisted to a small JSON file. Do not add `golang.org/x/time/rate`; the existing 429 block already refuses.
+- **Wails upgrade (undecided, see Open Items)**: `v3.2.0` (2026-12-23, not a prerelease) fixes GHSA-vfcr-9mmf-hc6m (macOS child frames, medium) and GHSA-r7hq-45w4-mfcx (server-mode CSRF, high), and its release notes add systray menu refresh. Both advisories affect versions below 3.0.0-beta.31. Exposure in Gifsmith is low (no iframes; the server build is UAT-only), but the upgrade is the only route to those fixes. If accepted, it comes first, before the drag spike, and the native checks are re-run on the final base.
 
-Opaque webview + CSS rounded corners (no `private_mac_apis` tag); `LSUIElement=true` in `Info.plist`; never terminate-after-last-window-closed; browser-tab UAT requires `go run -tags server .` + a Vite proxy for `/wails`. `golang.design/x/clipboard` v0.11.0 `WriteFiles` is a documented fallback only.
+**Version and tooling notes:** `@wailsio/runtime` and `wails3` must move with the Go module. Do not use `3.3.0-nightly.*` or `@latest`. Go 1.26+ is needed for 3.2.0.
 
-### Expected Features
+### Expected Features (FEATURES.md)
 
-**Must have (table stakes):**
-- Global hotkey → floating panel, Esc/click-away dismiss, focused input; menu-bar icon, no Dock (T-1, T-2)
-- Search + Trending across four providers with a switcher that remembers the last provider; infinite scroll with page-size setting; Finer Gifs has no trending (T-3, T-4)
-- Copy GIF as file (default action) → then Paste GIF with Accessibility gating and a "Copied — press ⌘V" fallback (T-5, T-6)
-- Link / Markdown / Page Link / Open in Browser / Download actions; Square copy/paste (T-7, T-8)
-- Action panel (⌘K) + configurable default Enter action (T-9, T-10)
-- Favorites and Recents per provider, with frecency; Recents capped (100–200); details view (T-11–T-13)
-- Settings (keys, hotkey, grid sizes, max results, default action, download folder, hide filename, locales) (T-14)
-- **Keyless first run + guided key setup, vendor-compliant attribution, honest error/rate-limit states** (T-15–T-17) — moved early because they decide whether the public release works for strangers
-- Keyboard-first grid navigation (T-19, KB-1–KB-9); signed + notarized build with MIT attribution (T-20)
+**Five findings that change scope** (from FEATURES.md, verified against source and vendor docs):
+1. GIPHY forbids caching responses and media URLs. Current v1.0 behaviour (in-memory caches, saved media URLs in favorites and recents) predates this, but menu-bar Recents and suggestions add to it.
+2. Drag must not call `stage()`. Staging sweeps older entries because it has just rewritten the pasteboard; a drag does not.
+3. The 720x480 floating panel covers the likely drop target. Drag needs explicit hide and restore rules.
+4. Klipy file actions are already gated by one constant, `KlipyFileActionsCleared`. New surfaces (drag, menu copy) go through the same gate.
+5. One suggestion call per settled search can halve a free key's budget.
 
-**Should have (cheap differentiators for v1):**
-- ⌘Enter sibling action (D-2); GIPHY content rating default PG-13 (D-5); recent searches (D-6)
-- Inline key paste-and-verify (D-10); separate Favorites/Recents hotkeys (D-11)
-- Metadata-snapshot favorites that work offline/without API calls (D-3) — a storage-format decision, so it is built in from the start
+**Table stakes (v1.1 must-have):**
+- Drag from every grid (provider, Favorites, Recents), copy-only, busy overlay while the full file downloads, error toast on failure, panel hidden on drop and restored on cancel. Gated Klipy drag acts like Enter (drags the link as text) with a toast saying why.
+- Cmd+Y preview: in-panel overlay, mutually exclusive with Details, shows the medium rendition and swaps to the download rendition when loaded. Esc closes preview before the query and before hiding. Space stays a typed character.
+- Recent-search chips that match as you type (zero requests); Tab accepts the first suggestion; Enter is unchanged and never auto-selects a suggestion.
+- Budget indicator: quiet by default, shows "about N left" when low, warning colour at 10 or fewer, existing countdown when blocked, persists across relaunch, worded as an estimate, hidden once more than 100 calls succeed in an hour without a 429 (production key).
+- Menu bar "Recent GIFs": newest first, grouped under one header per provider, about 5 each, titles truncated, click runs the existing Copy (gate, busy lock and staging apply), visible confirmation, and on failure the panel opens with the error.
+- Klipy "Ad" badge keyed on `type == "ad"`, with the file paths gated. Ad items stay in place. No ad HTML is rendered.
 
-**Defer (v1.x / v2+):**
-- Drag-out of the selected GIF (D-1) — best differentiator but needs a native drag source; plan after the file pipeline is stable
-- Categories/suggestions/autocomplete (D-4), request-budget indicator (D-9; 429 handler + simple counter are v1)
-- Persistent media cache (D-8), quick preview, frontmost-app display, menu-bar recents submenu (D-7, D-12, D-13)
-- Analytics pingbacks / share triggers (off by default)
+**Differentiators (optional):** related terms from GIPHY and Klipy after results land and typing pauses (only if the probe passes and the budget decision is made); "Show All Recents" menu item; drag from the preview pane.
 
-**Anti-features:** Tenor (API shut down 2026-06-30), hosted key proxy, any call to Raycast's proxy, unified cross-provider search or blended grid, re-ranking live results, GIF recording/editing, accounts/sync/telemetry, Mac App Store build, in-app Wails updater (fail-open issue #6186), unbounded Recents.
+**Anti-features (do not build):** autocomplete on every keystroke; ghost text; trending terms or category chips on the empty box; provider suggestions for Finer Gifs; Quick Look (needs a file on disk, takes focus); thumbnails in the menu; Option-click paste; separate preview window; HTML5 `draggable=true`; move-drag; auto-preview on hover.
 
-### Architecture Approach
+**Keyboard map:** Cmd+Y free; Tab free (currently captured, does nothing); Cmd+Backspace on a suggestion chip must be a no-op; Esc order becomes menu, preview, details, query, hide, with drag-cancel handled during a drag.
 
-Layered: pure Go domain packages (`gif`, `provider/*` + `httpx`, `searchcache`, `gifcache`, `imaging`, `library`, `settings`, `action`) under thin Wails services (`GifService`, `ActionService`, `LibraryService`, `SettingsService`, `PanelService`), plus a `platform.Platform` interface (darwin cgo / stub / fake) and a `shell` package (panel, hotkey, tray, settings window). The frontend talks only to a facade over generated bindings, swappable for a mock. Key contracts: **opaque cursor** in the Go provider interface (GIPHY offset, Klipy page+`has_next`, Finer `start`/`size`; the frontend branches only on `HasTrending`/`NeedsKey`); **`Gif.Provider` explicit field** (no URL-sniffing port); **typed errors** via `ServiceOptions.MarshalError` (`key_missing`, `rate_limited`, `network`, `timeout`, `http`); **`action.Perform` owns side-effect order** — resolve file → pasteboard write → hide panel → ~60–100 ms → verify frontmost → post ⌘V → record usage only on success; **Settings in a separate regular window** (HideOnFocusLost would kill an in-panel settings view; include an Edit menu so ⌘V works in the key field).
+### Architecture Approach (ARCHITECTURE.md)
 
-**Major components:**
-1. `provider` + `httpx` — real-API clients/mappers with recorded fixtures; redacts keys; 15s timeout; honors 429 `Retry-After`
-2. `searchcache` + rate budgeter — TTL + singleflight
-3. `library` — per-provider favorites/recents, snapshot records, mutex + atomic write, schema version
-4. `gifcache` (staging/resolve/download) — validated downloads (status, content-type, magic bytes), exclusive-create naming, TTL sweep; no favorites byte cache
-5. `imaging` (pure-Go square crop), `action` (orchestrator), `platform` (only cgo)
-6. `shell` — Wails panel/hotkey/tray/settings window; panel created once, hidden, kept warm
+Changes stay inside the existing layers. No new package.
 
-Testing layers: L1 Go unit with fakes/fixtures; L2 dev-browser UAT against `-tags server` + `platform.Fake`; L3 mock-mode visual; L4 manual user-run native matrix. L2 cannot exercise NSPanel, hotkey, TCC, or real paste.
+- **`internal/platform`**: `StartDrag(nsWindow, path) (dropped, err)`, with stub and fake versions. The drag source is in cgo with no `//export` (a semaphore wakes the calling goroutine when the end callback fires). Bounded wait, about 5 minutes, so `busy` cannot stay held.
+- **`ActionService.Drag(ctx, g)`**: `gated(g)` first, then busy lock, then a drag-slot fetch (`staging.Store` in a sibling directory, `StagingDir + "-drag"`, latest drag only, cleared at launch and quit), then `StartDrag`. It must not call `CopyFile`, `Sweep` or `Clear` on the clipboard store.
+- **Drag flow**: pointer down on a tile, threshold of about 4 px while `e.buttons & 1`, then `Drag`. The page gets no pointer-up after AppKit takes over, so gesture state resets from the next `pointerdown` or the end event. The main thread checks `[NSEvent pressedMouseButtons] & 1` before beginning; if the button was released during download, the file stays and the next drag is instant.
+- **Panel**: `HideOnFocusLost` off, with a `WindowLostFocus` hook that cancels while an atomic `dragging` flag is set (the same pattern `shell.go` uses for `WindowClosing`). Hide when the pointer leaves the panel frame (`alphaValue = 0`, `ignoresMouseEvents`). On cancel, restore and call `Focus()`. On drop, stay hidden. Never hold `shell.mu` across a drag.
+- **Operation None inside the app**: Wails registers the panel for file drops, so dropping back on it must do nothing.
+- **Budget**: `httpx.OnRequest` hook, counted once per answered or cancelled-after-send request. Covers key verification, the Clips probe and suggestions. Media downloads are not counted. Timestamps only, no URLs.
+- **Suggestions**: `Suggest` in `search.Service` (cache, 429 block, budget headroom, then provider). Errors return an empty list, never a key-rejection. `url.PathEscape` the term.
+- **Tray Recents**: ten hidden items created at startup, updated with `SetLabel`/`SetHidden`. `library.Store.OnChange` sends non-blocking to a 1-slot channel; a goroutine reads the snapshot and calls `SetRecents`. This avoids calling AppKit under `Store.mu`.
+- **Cancel fix**: `GifService.call` returns no error when `ctx.Err() != nil`, placed before `Clips.Trigger()` so a cancelled call cannot start a probe.
 
-### Critical Pitfalls
+**Anti-patterns named by the research:** sharing the clipboard staging store with drag; a separate prepare-drag method (one `Drag` call covers it); a global `unhandledrejection` handler to hide the flake; taking a file path from the webview.
 
-1. **Porting the extension's provider models verbatim** — they target Raycast's proxy. Write clients against vendor docs, map into a neutral `Gif`, record live fixtures; gate Clips behind a capability probe.
-2. **Building features the provider terms forbid** — media caching, blended grids, URL rewriting for render/download, result filtering, missing attribution. "Powered by GIPHY" with GIPHY/Clips; Klipy placeholder exactly `Search KLIPY`; media loaded straight from returned URLs. Record the compliance posture in PROJECT.md Key Decisions.
-3. **Panel/paste native behavior unproven** — accessory policy + non-activating panel so the prior app never loses focus; fall back to record-and-reactivate only if the spike fails. ⌘V from a private CGEventSource with an explicit Command flag and layout-aware V keycode; wait for held modifiers to clear; gate on Accessibility and degrade to "copied — press ⌘V."
-4. **TCC/Keychain bound to code signature** — sign every dev build with the Developer ID identity and a fixed bundle id; test paste only from the bundled `.app` at a fixed path, never `wails3 dev`; check Accessibility at paste time and poll after the deep link.
-5. **Rate limits (100/hour) and animated-grid cost** — debounce 400–500 ms with 2-char minimum, cancel superseded requests, cache; compute `hasMore` from provider fields and clamp page sizes (GIPHY ≤50, Klipy 8–50); small renditions, virtualization, unmount images on panel hide, never GIF bytes over Wails IPC.
-6. **Wrong pasteboard representation** — file `NSURL` only (no `NSImage`); add types only if the spike matrix demands it; keep link/Markdown as first-class fallbacks; keep Hide Filename (Slack filename leak).
-7. **API-key leakage** — Klipy key is in the URL path and Go's `*url.Error` prints full URLs; redact in `httpx` only, never log URLs.
+### Critical Pitfalls (PITFALLS.md)
 
-Also folded into phases: staging-file lifecycle bugs, hotkey conflicts (register after `Run`; recorder registers new before unregistering old), notarization dry run, cgo main-thread rules (AppKit only via `InvokeSync*`), Clips MP4 handling (square disabled, label "Copy clip (MP4)", 720p default).
+1. **Drag starts late, or for the wrong GIF.** Several hops separate the press from `beginDraggingSession`, and a download can take up to 45 s. Mitigation: check the button is still down on the main thread, capture the `Gif` (not the tile index) at mouse-down, show the busy overlay, and keep the file for a fast second drag. Prefetch only if the spike shows lag.
+2. **Staging collisions delete the clipboard's file.** Mitigation: a separate drag slot; tests for "copy A, drag B, A still exists" and "Klipy paste A, drag A, timer fires, file exists."
+3. **Target reads the file after the drop.** `endedAtPoint` means accepted, not read. Mitigation: never delete on drag end; non-Klipy drag files live until the next drag or quit; Klipy gets the 30 s grace after an accepted drop. Test by sending a drop a minute later.
+4. **Panel covers the target, sticks, or deadlocks.** Callbacks run on the main thread, and `Shell.Show/Hide` hold `s.mu` while calling window methods. Mitigation: hide from the drag callback without `s.mu`; `Focus()` after cancel; always clear the `dragging` flag, including on a failed start; ignore the Open hotkey while a drag is active.
+5. **Wrong representation (still image, text path, rejected).** Mitigation: one file URL per item; the image is only the dragging-frame contents, downscaled; `draggable="false"` stays on every `<img>`.
+6. **Click, double-click, right-click and scroll confused with drag.** Mitigation: left button only, no Ctrl, threshold of 4-5 px, disarm on mouseup, contextmenu, blur, scroll and `panel:show`.
+7. **Suggestions steal Enter.** Mitigation: never auto-select; reset `chip = -1` when the query or provider changes; dedupe recents with suggestions; keep the chip row height stable; use `chipKey` for duplicate-key safety.
+8. **Suggestions burn the budget or trigger a false "key rejected".** Klipy remaps 404 to `key_rejected`; a bad term in a path must not do that. Mitigation: route through the 429 block and `httpx`, never through `MarkRejected`, and treat suggestion failures as silent.
+9. **Indicator disagrees with the vendor.** Mitigation: count at the choke point before `Do`, one count per key (Clips shares GIPHY's), persist, word it as an estimate, never refuse a request because of the estimate. A 429 is the authority.
+10. **Preview leaks memory or keeps playing.** A full-size GIF decodes to roughly width x height x 4 x frames (about 50 MB at 480x270 over 100 frames). Mitigation: one media element, removed (not hidden) on close; Reduce Motion shows a still with an explicit play control; Clips are muted and looped; close the preview on `panel:show`.
+11. **Tray Recents pastes into the wrong app, fails silently, or races.** `Previous()` is stale, and a failed click is invisible with no panel. Mitigation: click copies only, through `ActionService.Copy`; show the panel on failure; notify outside the library lock; one mutex for all tray writes; `Destroy()` on rebuild; or create fixed slots once and only set labels.
+12. **A new surface slips past the Klipy gate, or breaks vendor terms.** Mitigation: `gated(g)` as the first line of every new file path (drag, tray copy, any prefetch); tests with the constant both ways; ad badge only; no `{@html}` or `<iframe>` anywhere in the diff; "Powered By GIPHY" visible under the preview and suggestions.
+13. **Cleanup breaks shipped behaviour or the "fix" does not fix.** The cancel error cannot be caught in the frontend. Some findings are already fixed; IDs repeat across reviews. Mitigation: triage all 30 against HEAD; one commit per finding; `go test -race`, frontend tests and all UAT scripts before and after; loop `18-backstops` about 20 times.
 
 ## Implications for Roadmap
 
-Dependency-driven and risk-first, following ARCHITECTURE's build order, with FEATURES' first-run/attribution items pulled earlier and the compliance decision placed before storage.
+The ordering below follows the dependencies in ARCHITECTURE and the risk gates in PITFALLS. It is coarse on purpose. Phase numbers continue from v1.0's sequence in the roadmapper's scheme.
 
-### Phase 1: Native Spike & Signed Dev Loop (hard go/no-go gate)
-**Rationale:** The UX hinges on three unproven behaviors (non-activating panel keyboard input, full-screen overlay, ⌘V into the previous app). Failure changes the architecture, so learn it first. The signing identity must be stable before any paste test means anything.
-**Delivers:** Wails v3 beta.30 scaffold (pnpm, pinned CLI/runtime); accessory policy + `LSUIElement` + tray; hidden warm non-activating panel with autofocused input; `GlobalShortcut` toggle registered after `Run` with error path; `platform.CopyFile` / `PasteShortcut` / Accessibility check with paste into TextEdit; `-tags server` + Vite proxy proving browser→bindings; signed dev loop; throwaway signed + notarized build; committed paste matrix (Slack, Messages, Mail, Discord, Notes, Telegram, Safari/Chrome composers; file-URL only) and native smoke script; min-macOS and arch decision.
-**Addresses:** T-1, T-2, T-5, T-6 feasibility proof
-**Avoids:** Pitfalls 3, 5, 6, 7, 8, 9, 10, 15 (dry run)
+### Phase A: Known bugs and the Wails decision
+**Rationale:** The cancel fix is three lines and stops the UAT flake that would otherwise hide regressions. Doing the small known fixes first keeps `App.svelte` (about 1,270 lines) from being edited by two efforts at once. The Wails upgrade must land before the drag spike, so the spike runs on the final base.
+**Delivers:** `CancelledRejectionError` fix in Go; login checkbox refresh on Settings focus (with IN-01 handled in the same edit); SetupCard hotkey text from `prefs.hotkeys.open`; removal of the dead `panel:status` listener; disposition of all 30 Info findings against HEAD recorded (fix, already fixed, or won't fix with reason); Wails upgrade if accepted, with the native checklist re-run by the user.
+**Addresses:** the three known bugs, `panel:status`, the 30-finding triage.
+**Avoids:** Pitfall 13 (one commit per finding; full suite before and after).
 
-### Phase 2: Provider Core & Compliance Posture
-**Rationale:** Everything visible depends on real provider data, and the data model (neutral `Gif`, snapshot records, opaque cursor) is the most expensive thing to change later. The ToS posture and rate budget are design inputs here.
-**Delivers:** `gif` model, `httpx` (timeout, typed errors, redaction, 429), `Provider` interface + registry; Finer Gifs (keyless) → GIPHY → Klipy (native v1 API, key in path, slugs) → Clips behind a capability probe; `settings` + `SecretStore` (Keychain); `searchcache` + rate budgeter; `fileid` validation; recorded live fixtures with mapper tests; written compliance decision in PROJECT.md; system-proxy decision.
-**Uses:** Go, go-keyring, `x/time/rate`
-**Avoids:** Pitfalls 1, 2 (decision), 11, 14 (schema), 16, 21
+### Phase B: Drag spike (user-run go/no-go gate)
+**Rationale:** Drag is the headline feature and its failure changes the design. Nothing else in the drag path should be written until this passes.
+**Delivers:** a throwaway build with a hard-coded local GIF; `beginDraggingSession` from the non-activating panel using a synthesized `LeftMouseDragged` event; checks that the session survives the panel going invisible; release-before-ready; drop refused on the panel; drops into Finder, Messages, Mail, Notes, TextEdit, Slack, Discord and a browser composer; a full-screen target app.
+**Fallbacks, in order (PITFALLS):** Wails' stored `leftMouseEvent` read behind `respondsToSelector:` (or our own local monitor); `alphaValue = 0` instead of `orderOut:`; drag from Details only; drop the feature. A file promise is not the fallback for web targets.
+**Avoids:** Pitfalls 1, 3, 4, 5.
 
-### Phase 3: Search UI, First Run & Attribution
-**Rationale:** First-run and attribution decide whether the public release works for strangers, so they ship with the first UI. The grid performance budget is set here.
-**Delivers:** Svelte shell, search bar, provider switcher (keyed providers visible with a "key needed" badge), virtualized grid, selection- and sentinel-driven infinite scroll, keyboard model with layered Esc, per-provider empty/error/429/key-missing states, inline setup card with paste-and-verify (D-10), keyless "Try Finer Gifs" path, "Powered by GIPHY" and `Search KLIPY` attribution, small renditions only, image unmount on panel hide; L2/L3 dev-browser tests.
-**Addresses:** T-3, T-4, T-15, T-16, T-17, T-19, D-10
-**Avoids:** Pitfalls 2 (UI), 12, 23, 24
+### Phase C: Drag-out, gated Klipy, ad label
+**Rationale:** Build only after the spike passes. The gate and the ad label are cheap and belong with drag, since tray copy in Phase E reuses the same gate.
+**Delivers:** `Platform.StartDrag`; the drag staging slot; `ActionService.Drag` (`gated` first, busy lock, no sweep); `HideOnFocusLost` off with the `WindowLostFocus` hook; `Tile.svelte` gesture with threshold and gate toast; `Gif.Ad` and badge; Klipy delayed delete after an accepted drop, with its own generation counter; Go tests for gate both ways, drag slot isolation and the Klipy timer.
+**Uses:** cgo `NSDraggingSession`; Wails `RegisterHook`.
+**Avoids:** Pitfalls 2, 6, 12.
 
-### Phase 4: Action Pipeline
-**Rationale:** Copy first, then paste, then variants. Usage recording lives in the action layer, so actions precede the library.
-**Delivers:** `gifcache` staging + validated download + exclusive-create naming; `action.Perform` orchestrator; file-URL copy (default); paste with Accessibility onboarding and fallback toast; link/Markdown/page/open/download; ⌘K action panel; configurable default (resolved at invocation time); ⌘Enter sibling; square crop (pure Go, golden corpus); Clips handling (MP4 label, 720p default, square disabled); `gifClipboard` regression cases ported as Go table tests against `platform.Fake`.
-**Addresses:** T-5–T-10, T-18, D-2
-**Avoids:** Pitfalls 3, 4, 5, 13, 19, 22, 25
+### Phase D: Discovery (browser-verifiable)
+**Rationale:** Independent of drag. Preview needs no vendor calls. The budget counter must exist before suggestions, because it supplies the headroom cut-off. Recent-search matching needs no provider calls at all.
+**Delivers:** Cmd+Y preview overlay with the Esc chain and arrow follow; `httpx.OnRequest` counter, persisted, with the indicator; recent-search chips while typing with Tab to accept; provider suggestions only if the open budget decision and the endpoint probe allow it.
+**Avoids:** Pitfalls 7, 8, 9, 10.
 
-### Phase 5: Library (Favorites, Recents, Details)
-**Rationale:** Needs usage recording (Phase 4) and the snapshot schema (Phase 2).
-**Delivers:** versioned `library.json` with snapshots; per-provider sections (never blended); favorites append, recents prepend/move-to-front with cap; frecency decayed to now; offline rendering with optional background refresh; details view; recent searches; in-search Favorites/Recent sections (first two rows).
-**Addresses:** T-11–T-13, D-3, D-6
-**Avoids:** Pitfalls 2 (storage), 14
+### Phase E: Menu bar Recents
+**Rationale:** After Phase C, because it reuses the drag-era gate and shares `shell.go` and `main.go`; one hands-on session can cover drag and tray.
+**Delivers:** `SetRecents`/`OnRecent` in `shell`; `library.Store.OnChange`; grouped text items with truncated titles; click runs `ActionService.Copy`; failure opens the panel. If Wails 3.2.0 is in use, check its section-header and menu-update APIs first.
+**Avoids:** Pitfall 11, and the Klipy gate issue in Pitfall 12.
 
-### Phase 6: Settings Window & Shell Polish
-**Rationale:** Mostly standard once the shell is proven; accessory-app quirks apply.
-**Delivers:** separate regular Settings window (temporary activation) + Edit menu so ⌘V works in the key field; hotkey recorder (register-new-first, persist on success); key status/test/remove; grid sizes, max results (clamped), download folder (EPERM fallback), hide filename (default on), locales, GIPHY rating (default PG-13); launch at login; Accessibility banner with live polling; multi-display/Space placement refinement; separate Favorites/Recents hotkeys.
-**Addresses:** T-14, D-5, D-11
-**Avoids:** Pitfalls 6 (UX), 10 (recorder), 17, 18
-
-### Phase 7: Release
-**Rationale:** The dry run already happened in Phase 1, so this is a gate, not a discovery.
-**Delivers:** final bundle id and entitlements justified one by one (start from none); sign → notarize → staple pipeline script with `spctl` verification; DMG; clean-account install test (quarantine, translocation, fresh TCC); MIT attribution + About entry; re-read of vendor ToS and GIPHY attribution guide; Klipy clearance outcome.
-**Addresses:** T-20
-**Avoids:** Pitfalls 6, 15
-
-**v1.x stretch:** drag-out (D-1), categories/suggestions (D-4), request-budget indicator (D-9), opt-in offline media cache if cleared.
+### Phase F: Release 1.1.0
+**Rationale:** Closes the remaining open Info findings and version bumps (`scripts/release-version.sh`, `build/config.yml`, release notes), so new code does not reopen them.
+**Delivers:** the remaining findings grouped as in the triage (Go services, release and CI, Settings webview, panel and shared frontend, UAT scripts); version bump; release notes; hands-on checklist run by the user; Klipy clearance outcome recorded.
 
 ### Phase Ordering Rationale
-
-- Spike first because its failure is the only one that changes the architecture, and `platform` being an interface bounds the damage.
-- Providers before UI, keyless Finer Gifs first: a keyless provider proves search → grid → action before any key exists; the UI can lead on the mock seam once DTO/error shapes are frozen.
-- Data model and compliance posture before storage, to avoid the HIGH-cost recovery path in PITFALLS.
-- Actions before library, since usage recording and staging are action-layer side effects.
-- Square crop after the file pipeline works, since it is isolated and the Clips question is settled by then.
-- Release last, but its riskiest parts (credentials, entitlements, Info.plist) are flushed in the spike.
+- A before B: the bugs are small and cheap, and the drag spike must run on the final Wails base.
+- B gates C; D and E do not depend on the spike, so they can proceed if drag stalls.
+- C before E: the tray copy reuses the drag gate.
+- D's counter before its suggestions: headroom and the indicator share it.
+- F last: cleanup that lands before feature code would have to be re-checked against it.
 
 ### Research Flags
-
-Needs `/gsd-plan-phase --research-phase <N>`:
-- **Phase 1:** Highest care. Panel typing, Esc/click-away, full-screen overlay, ⌘V timing/keycode, paste matrix, and notarization entitlements all need manual user-run verification. Research is done; this is hands-on spike work.
-- **Phase 2:** Short live-key probing session needed: Klipy request shapes are untested with a live key (none was available), plus `customer_id`, ad items, Clips approval behavior, the system-proxy choice, and a Finer Gifs re-probe (down on 2026-10-17).
-- **Phase 4:** Short design note on pasteboard representation (informed by the Phase 1 matrix) and Clips handling before coding.
+Needs deeper research or a spike during planning:
+- **Phase B (drag spike):** highest care. A non-activating panel starting an AppKit drag session from a bound-call hop, a synthesized event, and whether the session survives the panel hiding are all unproven. Manual and user-run only.
+- **Phase D (suggestions):** probe each endpoint once with a real GIPHY and Klipy key before writing UI (whether beta keys reach the suggestion endpoints, and whether they count). Check the GIPHY rate-limit header claim (LOW) on one live response.
+- **Phase E (Recents):** confirm the Wails menu update behaviour on the version chosen in Phase A.
 
 Standard patterns (skip research-phase):
-- **Phase 3:** Well-trodden Svelte + virtualization, apart from the grid performance budget.
-- **Phase 5:** JSON store and sections once the schema is fixed.
-- **Phase 6:** Standard apart from known accessory-app Settings/Edit-menu quirks.
-- **Phase 7:** Standard once dry-run credentials exist.
+- **Phase D (preview, recent-search chips, indicator):** Svelte overlay and key routing that already exist in the app.
+- **Phase F (cleanup and release):** the items are listed in the review; the release script exists.
 
-## Open Decisions for the User
+## Open Items and Decisions
 
-| # | Decision | Research recommendation | Needed by |
-|---|----------|------------------------|-----------|
-| 1 | **GIPHY Clips handling** — endpoints need per-key approval (clips@giphy.com); a self-issued beta key will likely fail. | Capability-probed provider: shown only if `/v1/clips/trending?limit=1` returns 200 on key save, with a clear explanation otherwise; not a launch blocker. Option: defer Clips out of the first release. Square actions disabled for Clips. | Phase 2 |
-| 2 | **Klipy copy-file clearance** — Klipy forbids retaining copies; Copy/Paste/Download need a local file. | Eager-delete staging, keep link/Markdown as the no-file path, email developers@klipy.com for written clearance; **pre-release gate**. Decide whether to disable file actions for Klipy if clearance is refused. | Before Phase 7 |
-| 3 | **Default provider on first run** | GIPHY with inline setup card plus a "Try Finer Gifs (no key)" button. Alternative: Finer Gifs default with an "add a GIPHY key" banner. Caveat: Finer Gifs is an unofficial hobby API and was down at research time — weak first impression. | Phase 3 |
-| 4 | **Recents sort order** — extension is inconsistent. | Strict most-recent-first for Recents; frecency (decayed to now) for Favorites only. | Phase 5 |
-| 5 | **Minimum macOS version and arch** | macOS 13+ (SMAppService autostart requires it). Choose arm64-only (simpler) or universal (two cgo builds + `lipo`). Decide in the spike and set cgo flags consistently. | Phase 1 |
-| 6 | **Persistent favorites media cache** | Off in v1 (see Conflict Resolutions); revisit only as opt-in with disclosure. | Settled unless the user objects |
-| 7 | **Analytics pingbacks / share triggers** | Off by default; they send usage data and aren't clearly required for a personal key, though a production-key review may look for them. | Phase 2 |
-| 8 | **Paste as default action** | Keep Copy default (no Accessibility needed); offer Paste after permission setup. | Settled |
+**Needs a user decision before planning:**
+1. **Wails upgrade to v3.2.0.** Recommended: yes, in Phase A, because two advisories affect beta.30 and the drag spike should run on the final base. The user has not decided.
+2. **GIPHY's no-caching rule.** v1.0 caches responses in memory and stores media URLs in favorites and recents. Options: accept as is, or narrow the caches (and cap what recents stores). This also affects suggestions and tray Recents. Not changed silently.
+3. **Provider suggestions.** Options: automatic at idle (spends calls, stops when low), on demand via Tab only, or recent searches only. Recommended: recent searches only for v1.1, and provider suggestions on Tab only if the probe shows they do not count, or a budget threshold is accepted.
+4. **Menu bar click on a gated Klipy item.** Recommended: copy the link (as Enter does for gated items). Alternative: omit Klipy items from the menu.
+5. **Drag and "hide file names".** Recommended: honour the setting (the drag file name is the hidden name), and document it.
+6. **Klipy follow-up.** Send developers@klipy.com a question covering drag-out, menu copy, and what a user may do with an ad item. No reply to the 2026-10-20 email as of 2026-12-29.
+
+**Cancel fix approach (open, decide at planning):** ARCHITECTURE proposes a Go-side early return in `GifService.call` when the context is cancelled. PITFALLS proposes removing the frontend `.cancel()` calls and relying on the existing slot-identity check (letting the request finish, which also lets its result be cached and saves budget). Both avoid the frontend `.catch`, which cannot work. Recommendation: the Go-side fix, as the smaller and more local change, and it keeps `.cancel()` available; confirm with the 18-backstops loop.
+
+**Cleanup order (open trade-off, recommendation given):** ARCHITECTURE puts cleanup last; PITFALLS puts it first. Recommendation in the phase plan above: a small Phase A (the three bugs, `panel:status`, the 30-finding triage and the Wails decision) first, and the bulk of the 28 open findings last (Phase F). That gets the flake out of the way and avoids two efforts in `App.svelte`, while not making the features re-check the whole review list.
+
+**Finer Gifs:** the API returned HTTP 530 (Cloudflare 1033) on 2026-10-17 and again on 2026-12-29. Nothing could be probed for suggestions. It stays out of suggestions and budget, and is never a required path.
 
 ## Confidence Assessment
 
 | Area | Confidence | Notes |
 |------|------------|-------|
-| Stack | HIGH (features) / MEDIUM (beta stability) | Wails source and docs read directly; pasteboard write, crop, server-mode bindings, and keychain mechanics probe-verified on macOS 27.0.1. Nightly beta cadence, TS 7, `@tanstack/svelte-virtual` fit, and end-to-end notarization untested. |
-| Features | HIGH (extension inventory, Klipy rules) / MEDIUM (GIPHY wording, competitors) | Extension read in full from source; Klipy docs read as raw markdown; GIPHY via summarizer; competitor claims web-sourced; first-run flow is design inference. |
-| Architecture | MEDIUM-HIGH | Wails APIs verified in source; non-activating panel hosting a typed webview input and the server-mode frontend proxy are unproven for our flow. |
-| Pitfalls | MEDIUM | Provider ToS, Wails issues, and extension history HIGH; per-app paste behavior, TCC identity behavior (no Apple primary source), Secure Input, and full-screen edge cases MEDIUM/LOW and routed to the spike. |
+| Stack | MEDIUM | Wails source for beta.30 and 3.2.0 read and diffed (HIGH); drag source compile-checked against the SDK, never run; the 3.2.0 upgrade is not built (MEDIUM). |
+| Features | MEDIUM | Current app behaviour read from source (HIGH); vendor rules read as raw vendor text (HIGH); competitor behaviour web-sourced (LOW); panel and drag behaviour unverified natively. |
+| Architecture | MEDIUM-HIGH for integration points, MEDIUM-LOW for native drag | Integration points read from source at 803002e (HIGH). Drag from a non-activating panel is the main unknown (LOW to MEDIUM until the spike). |
+| Pitfalls | MEDIUM | Source and vendor rules HIGH; per-app drop behaviour (Slack, Discord, browser composers) LOW to UNVERIFIED; full-screen and focus edge cases unverified. |
 
-**Overall confidence:** MEDIUM-HIGH — the design is well supported on paper; the real uncertainty is native behavior that only the user can verify by hand, which the plan isolates into Phase 1.
+**Overall confidence:** MEDIUM. The design is well supported on paper. The uncertainty is native behaviour that only the user can check by hand (Phase B), plus two vendor questions (suggestion quota and cache rules) that only a live key or a written decision can settle.
 
 ### Gaps to Address
-
-- **Panel behavior on macOS 27** (typing, Esc, click-away, full-screen overlay, `canBecomeKey`, whether `Show()` activates) — Phase 1 manual spike; contingency `platform.ActivateApp` (record-and-reactivate) and higher window level (`screenSaver`).
-- **Animated-paste behavior per target app** (Messages, Discord, Mail, browsers) — Phase 1 paste matrix; do not add pasteboard types speculatively.
-- **Klipy live request/response shapes** (no key during research): `customer_id`, ad items, items-by-slug, share trigger — Phase 2 live probe + fixtures.
-- **GIPHY Clips access with a standard beta key** — Phase 2 probe.
-- **Klipy "no copies" policy vs the copy-file action** — developers@klipy.com answer before release.
-- **GIPHY attribution wording/size rules** (read via summarizer) — re-read the current guide during Phase 3; use official logo assets, not the extension's bundled PNGs.
-- **GIPHY dashboard key-creation steps** (Zulip says choose "SDK") — confirm against the live dashboard when writing setup-card copy.
-- **Finer Gifs availability** (Cloudflare 1033 on 2026-10-17) — re-probe at implementation; per-provider failure isolation, never block startup, never the sole first-run path.
-- **⌘V timing and layout handling** (hide → ~60–100 ms → verify frontmost; layout-derived V keycode; Dvorak-QWERTY-⌘ case) — tune in the spike, then Phase 4.
-- **Default hotkey** — pick a three-modifier default not used by mainstream launchers (e.g. ⌃⌥⌘G) and confirm it doesn't conflict with Vorssaint.
-- **Notarization with generated entitlements** — start from none, add only justified ones, validate in the Phase 1 dry run.
-- **Wails v3 upgrade policy** — pin beta.30; upgrade deliberately between phases; rerun the smoke script on macOS 26 and 27.
+- **Drag from the non-activating panel:** unproven. Phase B is a go/no-go gate; fallbacks are listed above.
+- **Synthesized drag event and survival over `orderOut:`:** the Electron technique is cited; not tested here.
+- **Whether suggestion endpoints count against the hourly limit, and whether beta keys can reach them:** probe with a real key in Phase D; until then assume they count.
+- **GIPHY rate-limit headers:** a third-party page claims `X-RateLimit-*`; treat as unverified and check one real response.
+- **Real Klipy ads carrying GIF renditions:** LOW. The badge may never appear in practice; the code path still needs a fixture test.
+- **Drop targets for drag:** Messages, Mail, Notes, Finder, Slack, Discord and browser composers are untested. The user runs the matrix and marks untested cells as untested.
+- **Menu Recents on the chosen Wails version:** confirm the rebuild behaviour once the version is fixed.
+- **Klipy written clearance:** still pending. Klipy file actions stay off, and this is a pre-release gate for enabling them.
 
 ## Sources
 
 ### Primary (HIGH confidence)
-- Wails v3 source and docs (`wailsapp/wails` master, v3.0.0-beta.30 release notes) — panel options, `GlobalShortcut`, autostart, systray, services/`MarshalError`, server build, `examples/spotlight`
-- GIPHY developer docs — API, endpoints, Clips (approval), best practices (caching, mixing, attribution, beta key limits)
-- Klipy docs (`docs.klipy.com`, `llms-full.txt`, `.md` pages) — native v1 API, integration requirements, attribution, getting started
-- Apple developer docs — `CGPreflightPostEventAccess`, `NSRunningApplication.activate`
-- Source reads: `golang.design/x/hotkey` v0.6.4, `golang.design/x/clipboard` v0.11.0, `zalando/go-keyring` v0.2.8
-- Local Raycast extension source, tests, and CHANGELOG (MIT); its GitHub issues
-- Empirical probes on macOS 27.0.1 (2026-10-17): NSPasteboard types, GIF crop round-trip (0 mismatches / 5 files), AX/CG permission and frontmost-app via cgo, `-tags server` binding calls through a Vite proxy, live status of Finer Gifs (530/1033) and GIPHY envelope
+- Gifsmith source at 803002e: `internal/platform`, `shell`, `staging`, `search`, `services/actions.go`, `services/gifs.go`, `provider/klipy`, `provider/httpx`, `library/store.go`, frontend `App.svelte`, `Tile.svelte`, `RecentSearches.svelte`, `lib/actions.ts`, `04-REVIEW.md`
+- Wails v3.0.0-beta.30 source: `application_darwin.go`, `webview_window.go`, `webview_panel_darwin.m`, `menu.go`, `menu_darwin.go`, `systemtray_darwin.go`, `messageprocessor_call.go`, `@wailsio/runtime` `cancellable.js`, `calls.js`
+- Wails v3.2.0 source diffed against beta.30; GitHub releases and security advisories GHSA-vfcr-9mmf-hc6m and GHSA-r7hq-45w4-mfcx
+- GIPHY developer docs: API, endpoints, best practices (raw text), including the no-caching and attribution rules
+- Klipy docs: `llms-full.txt`, integration requirements, attribution, advertisements, search suggestions and autocomplete (raw markdown)
+- Apple docs: `NSView.beginDraggingSession(with:event:source:)`, `NSDraggingSource`
+- Local probes on macOS 27.3.1: drag source compile check; `WKWebView.mouseDownCanMoveWindow`; unauthenticated header requests to GIPHY, Klipy and Finer Gifs
 
 ### Secondary (MEDIUM confidence)
-- Maccy (`Clipboard.swift`) as the reference ⌘V implementation; Clipy/Sauce keycode layout notes
-- Apple Developer Forums on `RegisterEventHotKey` Option-only regressions and full-screen overlay panels
-- Zulip GIF-picker integration docs (keys are not secrets)
-- Competitor store pages/reviews (Quickgif, Gnome, Grabbie, GIFme, GIF Bar, Hard G, Alfred workflows); Tenor shutdown reports (9to5Google, Shacknews)
+- Electron `drag_util_mac.mm` (synthesized drag event technique)
+- Maccy README (Option-click paste pattern in clipboard managers)
 
-### Tertiary (LOW confidence — needs validation)
-- Per-app animated paste behavior beyond Slack-on-file-URL; Secure Input effects on synthesized events; hidden-webview throttling
-- Slack/Discord picker features and Raycast's default ⌘⏎/⌘P (general knowledge)
-- Third-party Klipy write-ups/client libraries (superseded by official docs where they overlap)
-
-Detailed findings: `.planning/research/STACK.md`, `FEATURES.md`, `ARCHITECTURE.md`, `PITFALLS.md`.
+### Tertiary (LOW confidence)
+- Summarised web fetches of GIPHY endpoint pages and Raycast manual
+- rollout.com GIPHY guide (rate-limit header claim only)
+- Third-party GitHub issues on promise-only drags being ignored by some targets
+- Competitor store pages (Quickgif, GIF Bar, Hard G) for drag and preview behaviour
 
 ---
-*Research completed: 2026-10-17*
-*Ready for roadmap: yes*
+*Research completed: 2026-12-29*
+*Ready for roadmap: yes, once the Wails upgrade and the budget and suggestion decisions above are recorded.*
