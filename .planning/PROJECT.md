@@ -17,7 +17,8 @@ Hotkey → type → Enter puts the right GIF on the clipboard (or into the front
 - Search suggestions and a quick full-size preview
 - Per-provider request-budget indicator and Recents in the menu bar
 - Cleanup: the three known v1.0 bugs, the dead `panel:status` listener, and all 30 Info findings in 04-REVIEW
-- Klipy file actions prepared (including ad labelling) but off until Klipy's written clearance
+- Klipy file actions switched on, working the same as GIPHY
+- GIPHY no-caching compliance, and the upgrade to Wails v3.2.0
 
 ## Requirements
 
@@ -47,7 +48,9 @@ v1.1 scope (REQ-IDs are defined in REQUIREMENTS.md):
 - [ ] Quick full-size preview
 - [ ] Request-budget indicator per provider
 - [ ] Recents in the menu bar
-- [ ] Klipy file actions ready to enable once developers@klipy.com gives written clearance (email sent 2026-10-20, no reply as of 2026-12-29); they stay off until then, and dragging a Klipy GIF is gated the same way
+- [ ] Klipy copy, paste, square, download, drag and menu copy work the same as GIPHY, without waiting for written clearance; ad items are labelled
+- [ ] GIPHY responses are not cached; GIPHY/Clips favorites and recents store IDs only
+- [ ] Upgrade to Wails v3.2.0 before the drag spike
 - [ ] Fix the CancelledRejectionError on cancelled searches (18-backstops flake), the stale login-item checkbox while Settings is open, and the SetupCard hotkey text after a rebind
 - [ ] Close all 30 Info findings in 04-REVIEW and remove the dead `panel:status` listener
 
@@ -116,6 +119,10 @@ Deferred: the rest of the paste matrix (Slack, Discord, Telegram, Safari and Chr
 | Single instance via Wails SingleInstance; long titles/ids clamped | A second launch must not start a second hotkey owner; untrusted vendor strings must not blow up the UI or files | ✓ Built (Phase 3) |
 | Square crop decode budget counts frame area plus a fixed per-frame overhead; >15 MB or >4096 px canvases refused before decoding | CR-01: three budget bypasses (many tiny frames) closed | ✓ Fixed (Phase 3 review) |
 | The -tags server UAT build wires platform.Fake | Browser UAT must never touch the real pasteboard, Accessibility or URL opening | ✓ Built (Phase 3) |
+| Turn on Klipy file actions without written clearance (v1.1) | User decision 2026-12-29: do not wait for Klipy; Klipy must work the same as GIPHY. Klipy's integration rules forbid retaining copies without written approval, and the 2026-10-20 email is unanswered. Prompt deletion of staged Klipy files stays | — Pending. Known risk: Klipy could object or restrict keys |
+| Comply with GIPHY's no-caching rule (v1.1) | GIPHY docs: "Do not cache API responses or media URLs". Costs more requests and offline GIPHY favorites | — Pending |
+| Upgrade Wails beta.30 → v3.2.0 before the drag spike (v1.1) | Fixes GHSA-vfcr-9mmf-hc6m and GHSA-r7hq-45w4-mfcx; better tray menu updates. Return to beta.30 if it breaks something not quickly fixable | — Pending |
+| Suggestions come from recent searches only (v1.1) | Provider suggestions probably count toward 100 requests/hour; beta-key access unverified | — Pending |
 
 ## Evolution
 
