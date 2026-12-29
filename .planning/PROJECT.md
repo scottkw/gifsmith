@@ -8,6 +8,17 @@ Gifsmith is a standalone macOS menu bar app for finding and sharing animated GIF
 
 Hotkey → type → Enter puts the right GIF on the clipboard (or into the frontmost app) in seconds, without Raycast.
 
+## Current Milestone: v1.1 Drag & Discover
+
+**Goal:** Get a GIF into any app by dragging it, find the right one faster, and clear the v1.0 leftovers.
+
+**Target features:**
+- Drag a GIF out of the panel into another app
+- Search suggestions and a quick full-size preview
+- Per-provider request-budget indicator and Recents in the menu bar
+- Cleanup: the three known v1.0 bugs, the dead `panel:status` listener, and all 30 Info findings in 04-REVIEW
+- Klipy file actions prepared (including ad labelling) but off until Klipy's written clearance
+
 ## Requirements
 
 ### Validated
@@ -29,18 +40,26 @@ Shipped in v1.0 (Phases 1–3 entries below were validated by phase; all 49 v1 r
 
 ### Active
 
-Next milestone not yet defined (run `/gsd-new-milestone`). 1.0.1 candidates — see milestones/v1.0-MILESTONE-AUDIT.md tech_debt:
-- [ ] Re-enable Klipy file actions once developers@klipy.com gives written clearance (email sent 2026-10-20); label Klipy ad items per their answer
-- [ ] Finish the paste matrix: Slack, Discord, Telegram, Safari and Chrome composers (21 PENDING cells)
-- [ ] Login-item checkbox re-reads status while Settings is open; SetupCard hotkey text follows the rebound Open hotkey
-- [ ] Swallow CancelledRejectionError on cancelled searches (18-backstops flake); triage the 30 Info findings in 04-REVIEW
+v1.1 scope (REQ-IDs are defined in REQUIREMENTS.md):
+
+- [ ] Drag a GIF out of the panel into another app
+- [ ] Search suggestions
+- [ ] Quick full-size preview
+- [ ] Request-budget indicator per provider
+- [ ] Recents in the menu bar
+- [ ] Klipy file actions ready to enable once developers@klipy.com gives written clearance (email sent 2026-10-20, no reply as of 2026-12-29); they stay off until then, and dragging a Klipy GIF is gated the same way
+- [ ] Fix the CancelledRejectionError on cancelled searches (18-backstops flake), the stale login-item checkbox while Settings is open, and the SetupCard hotkey text after a rebind
+- [ ] Close all 30 Info findings in 04-REVIEW and remove the dead `panel:status` listener
+
+Deferred: the rest of the paste matrix (Slack, Discord, Telegram, Safari and Chrome composers; 21 PENDING cells).
 
 ### Out of Scope
 
 - Hosted key proxy — users bring their own keys; avoids running servers and needing GIPHY production approval. Revisit if adoption makes key setup a real barrier.
 - Raycast's proxy (gif-search.raycast.com) — not ours; must never be called.
 - Mac App Store — sandbox forbids synthesizing ⌘V into other apps, which "paste into frontmost app" requires.
-- Windows — v1 is macOS only; keep Go code portable so Windows native glue can be added later.
+- Windows build — dropped by the user at v1.1 scoping (2026-12-29); Gifsmith is macOS only.
+- Offline media cache for favorites — dropped for good at v1.1 scoping; vendor terms restrict storing media. Favorites keep loading from the provider.
 - AI tool / MCP server (the extension's `search-gifs` tool) — not part of the core workflow.
 - "MVP mode" thin-slice planning for Phases 2–4 — dropped; phases are planned as full feature sets.
 
@@ -51,6 +70,7 @@ Next milestone not yet defined (run `/gsd-new-milestone`). 1.0.1 candidates — 
 - Raycast-provided pieces that must be rebuilt: grid UI, search bar + dropdown, action menu, toasts, details view, preferences UI, LocalStorage, frecency sorting, window/hotkey handling, `Clipboard.copy({file})`, `Clipboard.paste`.
 - The extension's square crop shells out to `/usr/bin/swift`; Gifsmith should do it natively (Go `image/gif` or cgo ImageIO).
 - GIPHY free (beta) keys have a low hourly request cap — search must be debounced and trending cached.
+- 1.0.1 (2026-10-20) was a version bump only, to exercise the CI release and updater; no v1.0 leftovers were fixed in it.
 - Current state (v1.0.0 shipped 2026-10-20, https://github.com/scottkw/gifsmith/releases/tag/v1.0.0): every v1 feature above, notarized arm64 DMG, in-app update checks against GitHub Releases, CI on macos-15 with tag-driven notarized draft releases (from v1.0.1; tag ruleset maintainer-only, `release` environment needs reviewer approval). Clean-VM install and full hands-on UAT passed. Klipy file actions ship disabled pending Klipy clearance.
 - Claude Code does the implementation. Frontend can be exercised with dev-browser against the `wails dev` server; native behaviors (paste, focus restore, Accessibility prompt, panel over full-screen apps) need manual testing by the user.
 
@@ -72,7 +92,7 @@ Next milestone not yet defined (run `/gsd-new-milestone`). 1.0.1 candidates — 
 | Mirror all four extension providers + switcher | Feature parity with the extension being replaced | ✓ Built (Phase 2); Clips depends on the user's key being approved |
 | Menu bar + hotkey, no Dock icon | Launcher-style utility | ✓ Good (v1.0): verified on a clean VM |
 | Copy GIF is default action; paste is opt-in | Copy needs no Accessibility permission | ✓ Good (v1.0): ↵/⌘↵ configurable in Settings |
-| macOS only for v1 | Native glue is per-platform; ship one well | ✓ Good (v1.0) |
+| macOS only | Native glue is per-platform; ship one well | ✓ Good (v1.0); made permanent at v1.1 scoping, Windows dropped |
 | Spike first: hotkey panel → copy GIF file → paste into TextEdit | De-risk the native parts before building UI | ✓ Good (GO WITH FALLBACKS, 2026-10-17): native architecture holds on the Developer ID–signed dev build; limits recorded in 01-PASTE-MATRIX.md §4 |
 | Wails v3 pinned at v3.0.0-beta.30 (no stable 3.0 yet) | v2 can't deliver tray, NSPanel, global hotkey or accessory policy without shims; v3 betas are nightly snapshots, so pin the exact version for Go module, `wails3` CLI and `@wailsio/runtime` (STACK.md) | ✓ Good: the Phase 1 spike ran on beta.30 with no framework blockers |
 | Pasteboard payload: single file URL | D-12: file URL only unless the matrix proves otherwise | ✓ Sufficient for TextEdit, Notes, Mail, Messages (copy and ⌘Enter, animated); Slack, Discord, Telegram, Safari/Chrome composers unverified (Phase 3 design note) |
@@ -115,4 +135,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-10-20 after v1.0 milestone*
+*Last updated: 2026-12-29 after starting milestone v1.1*
