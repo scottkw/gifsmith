@@ -52,7 +52,7 @@ v1.1 scope (REQ-IDs are defined in REQUIREMENTS.md):
 - [ ] GIPHY responses are not cached; GIPHY/Clips favorites and recents store IDs only
 - [ ] Upgrade to Wails v3.2.0 before the drag spike
 - [ ] Fix the CancelledRejectionError on cancelled searches (18-backstops flake), the stale login-item checkbox while Settings is open, and the SetupCard hotkey text after a rebind
-- [ ] Close all 30 Info findings in 04-REVIEW and remove the dead `panel:status` listener
+- [ ] Close all 30 Info findings in 04-REVIEW and those still open from the Phase 2 and 3 reviews (up to 16), and remove the dead `panel:status` listener
 
 Deferred: the rest of the paste matrix (Slack, Discord, Telegram, Safari and Chrome composers; 21 PENDING cells).
 

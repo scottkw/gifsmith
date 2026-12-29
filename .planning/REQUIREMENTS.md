@@ -55,6 +55,7 @@
 - [ ] **FIXS-02**: The launch-at-login checkbox shows the real macOS state when it changes while Settings is open
 - [ ] **FIXS-03**: The setup card shows the user's current Open hotkey after a rebind
 - [ ] **FIXS-04**: All 30 Info findings in 04-REVIEW are closed (fixed, already fixed, or accepted where the finding itself asks for no change), and the dead `panel:status` listener is gone
+- [ ] **FIXS-05**: The Info findings still open from the Phase 2 and Phase 3 reviews (up to 16, listed in 02-REVIEW-DISPOSITION and 03-REVIEW-DISPOSITION) are closed on the same terms as FIXS-04
 
 ### Platform and release
 
@@ -88,10 +89,41 @@
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
+| DRAG-01 | Phase 6 | Pending |
+| DRAG-02 | Phase 6 | Pending |
+| DRAG-03 | Phase 6 | Pending |
+| DRAG-04 | Phase 6 | Pending |
+| DRAG-05 | Phase 6 | Pending |
+| PREV-01 | Phase 8 | Pending |
+| PREV-02 | Phase 8 | Pending |
+| PREV-03 | Phase 8 | Pending |
+| SRCH-10 | Phase 8 | Pending |
+| SRCH-11 | Phase 8 | Pending |
+| BUDG-01 | Phase 7 | Pending |
+| BUDG-02 | Phase 7 | Pending |
+| BUDG-03 | Phase 7 | Pending |
+| MENU-01 | Phase 8 | Pending |
+| MENU-02 | Phase 8 | Pending |
+| MENU-03 | Phase 8 | Pending |
+| KLPY-01 | Phase 5 | Pending |
+| KLPY-02 | Phase 8 | Pending |
+| KLPY-03 | Phase 5 | Pending |
+| GPHY-01 | Phase 7 | Pending |
+| GPHY-02 | Phase 7 | Pending |
+| GPHY-03 | Phase 7 | Pending |
+| GPHY-04 | Phase 7 | Pending |
+| FIXS-01 | Phase 5 | Pending |
+| FIXS-02 | Phase 5 | Pending |
+| FIXS-03 | Phase 5 | Pending |
+| FIXS-04 | Phase 9 | Pending |
+| FIXS-05 | Phase 9 | Pending |
+| RELS-08 | Phase 5 | Pending |
+| RELS-09 | Phase 9 | Pending |
 
 **Coverage:**
-- v1.1 requirements: 29 total
-- Mapped to phases: 0 (filled by the roadmap)
+- v1.1 requirements: 30 total
+- Mapped to phases: 30
+- Unmapped: 0
 
 ---
 *Requirements defined: 2026-12-29*

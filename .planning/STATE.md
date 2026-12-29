@@ -3,10 +3,10 @@ gsd_state_version: "1.0"
 milestone: v1.1
 milestone_name: Drag & Discover
 status: planning
-last_updated: "2026-12-29T23:19:02.159Z"
+last_updated: "2026-12-29T23:42:20.000Z"
 last_activity: 2026-12-29
 progress:
-  total_phases: 0
+  total_phases: 5
   completed_phases: 0
   total_plans: 0
   completed_plans: 0
@@ -17,18 +17,19 @@ progress:
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-10-20)
+See: .planning/PROJECT.md (updated 2026-12-29)
 
 **Core value:** Hotkey → type → Enter puts the right GIF on the clipboard (or into the frontmost app) in seconds, without Raycast.
-**Current focus:** Planning next milestone (v1.0.0 shipped 2026-10-20; 1.0.1 candidates in milestones/v1.0-MILESTONE-AUDIT.md)
+**Current focus:** Phase 5: Stable Base & Klipy File Actions (milestone v1.1 Drag & Discover, Phases 5–9)
 
 ## Current Position
 
-Phase: Not started (defining requirements)
-Plan: —
-Status: Defining requirements
-Last activity: 2026-12-29 — Milestone v1.1 started
+Phase: 5 of 9 (Stable Base & Klipy File Actions)
+Plan: Not planned yet
+Status: Ready to plan
+Last activity: 2026-12-29 — v1.1 roadmap created (5 phases, 30 of 30 requirements mapped)
 
+Progress: [░░░░░░░░░░] 0%
 
 ## Performance Metrics
 
@@ -175,6 +176,13 @@ Recent decisions affecting current work:
 - [Phase 4]: Draft release v1.0.0 targets main; Phase 4 must be merged to main before the user publishes (tag is created at publish time)
 - [Phase 04]: 04-08: go.mod pins toolchain go1.27.2 (go 1.25.0 kept) so CI builds with the Go that built 1.0.0; pnpm pinned to the local 12.6.0
 - [Phase 04]: 04-08: notarization runs through scripts/notarize.sh (require Accepted) and every stapler call through scripts/stapler-retry.sh (5x20 s) after GitHub macOS runners dropped 3 of 7 ticket lookups (NSURLError -1005)
+- [v1.1 Roadmap]: Phases 5–9: stable base and Klipy; drag-out; GIPHY compliance and request budget; preview, suggestions and menu bar Recents; cleanup and release. Where these v1.1 lines differ from older ones above or from the research, these win
+- [v1.1 Roadmap]: Upgrade to Wails v3.2.0 first, before the drag spike; go back to beta.30 only if it breaks something not quickly fixable (replaces the beta.30 pin)
+- [v1.1 Roadmap]: Klipy file actions are on without waiting for written clearance, and Klipy works the same as GIPHY everywhere (replaces the KlipyFileActionsCleared gate). No clearance checkpoint. Prompt deletion of staged Klipy files stays; Klipy results are never reordered or filtered
+- [v1.1 Roadmap]: GIPHY and Clips responses are not cached; favorites and recents keep only their IDs and Gifsmith's own data (replaces metadata snapshots for those two providers). Klipy and Finer Gifs are unchanged
+- [v1.1 Roadmap]: Info findings still open from the Phase 2 and 3 reviews (up to 16) are added to Phase 9 as FIXS-05 (user, 2026-12-29)
+- [v1.1 Roadmap]: Suggestions come only from local past searches; no provider suggestion endpoints
+- [v1.1 Roadmap]: Drag starts with a user-run go/no-go spike as the first plan of Phase 6. HideOnFocusLost stays on; a WindowLostFocus RegisterHook cancels it only during a drag (checked in beta.30 source, re-check on 3.2.0)
 
 ### Pending Todos
 
@@ -182,15 +190,22 @@ None yet.
 
 ### Blockers/Concerns
 
-- [Phase 1→3/4]: N10, N13 and paste in Slack, Discord, Telegram, Safari/Chrome composers untested; re-check in later UAT (GO WITH FALLBACKS limit 2)
-- [Phase 2→4]: The user's GIPHY key is not approved for Clips (C2 shown; Clips MP4 paste fixture-proven only); approval via clips@giphy.com is a user action
-- [Phase 2→]: The Finer Gifs Club API was down on 2026-10-17; Phase 2 UAT accepted either results or the down message, so availability is still unconfirmed
-- [Phase 4]: Klipy written clearance for temp file copies (developers@klipy.com) is a pre-release gate; request early, and ask about labelling Klipy ads (IN-09, Phase 2)
-- [Phase 3→4]: Download folder picker and hide-filename toggle (SETT-04) replace the DownloadsDir seam
-- [Phase 3→4]: Animated GIF tiles ignore Reduce Motion (accessibility gap)
-- [Phase 3→4]: Favorites cap of 1000 drops the oldest silently; decide whether to warn
-- [Phase 3→4]: 7 open Info items from 03-REVIEW (IN-01..IN-07), see 03-REVIEW-DISPOSITION.md
-- [Phase 4]: Apple Developer agreement 403 (notarytool store-credentials: 'A required agreement is missing or has expired') must be resolved by the user before Phase 4 notarization; notarized dry run + N15 carried over from Phase 1
+Open:
+
+- [Phase 6]: Starting a drag from a panel that never takes focus is unproven; the go/no-go spike settles it
+- [Phase 7]: It is unverified whether an ordinary GIPHY key can look up Clips by ID; needs phase research
+- [Phase 7]: The library conversion rewrites the user's favorites and recents; back them up before the first real run
+- [Phases 6–8]: The user's GIPHY key is not approved for Clips, so Clips can only be checked with fixtures or a local MP4; approval via clips@giphy.com is a user action
+- [v1.1]: Known risk, accepted by the user: Klipy could object to file copies or restrict keys (the 2026-10-20 email is unanswered). Not a gate
+- [v1.1]: The Finer Gifs Club API was down on 2026-10-17 and again on 2026-12-29; never make it a required path
+- [v1.0]: The favorites cap of 1,000 drops the oldest silently; whether to warn is undecided
+- [v1.0]: Paste in Slack, Discord, Telegram and the Safari and Chrome composers, plus N10 and N13, is untested; the paste matrix is deferred to Future Requirements
+
+Resolved since v1.0:
+
+- Apple Developer agreement 403: cleared; 1.0.0 and 1.0.1 are notarized
+- Klipy written clearance as a release gate: dropped by the user, 2026-12-29. Ad labelling is now KLPY-03
+- Download folder picker and "hide file names" (SETT-04), and still tiles under Reduce Motion: shipped in Phase 4
 
 ### Quick Tasks Completed
 
@@ -208,10 +223,10 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-10-20T15:22:21.686Z
-Stopped at: Phase 4 complete — all phases complete
+Last session: 2026-12-29T23:42:20.000Z
+Stopped at: v1.1 roadmap approved; Phase 5 not started
 Resume file: None
 
 ## Operator Next Steps
 
-- Start the next milestone with /gsd-new-milestone
+- Start Phase 5 with /gsd-discuss-phase 5
