@@ -930,6 +930,30 @@ func TestRecentCopyQuitEndsWaits(t *testing.T) {
 	})
 }
 
+// IN-02: quitting is no failure. The download or lookup it cuts short reports nothing and shows no panel.
+func TestRecentCopyQuitReportsNothing(t *testing.T) {
+	for _, key := range []string{"klipy:klipy-1", "giphy:giphy-1"} {
+		t.Run(key, func(t *testing.T) {
+			r := newMenuRig(t)
+			var reached <-chan struct{}
+			if key == "klipy:klipy-1" {
+				reached = r.hold("klipy-1").reached
+			} else {
+				g, _ := r.holdLookup(true, nil)
+				reached = g.reached
+			}
+			done := r.click(key)
+			await(t, reached, "the request")
+			r.quit()
+			await(t, done, "the click")
+			r.shows([]string{copying})
+			if r.shown != nil || r.writes() != nil {
+				t.Errorf("panel shown on %q, clipboard writes %q", r.shown, r.writes())
+			}
+		})
+	}
+}
+
 func TestRecentCopyLogsNoContent(t *testing.T) {
 	r := newMenuRig(t)
 	bad := r.item(provider.FinerGifs, "broken-77", "Secret title")

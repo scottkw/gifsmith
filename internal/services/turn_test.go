@@ -228,7 +228,7 @@ func runOrder(t *testing.T, state, events string) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.fails != nil && !quit {
+	if r.fails != nil {
 		t.Errorf("reports = %+v", r.fails)
 	}
 	if last := r.texts[len(r.texts)-1]; !quit {

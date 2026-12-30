@@ -56,6 +56,9 @@ func (c *RecentCopier) Copy(ctx context.Context, key string) {
 	var failed *RecentCopyError
 	t.ifLatest(n, func() { // otherwise whatever happened here no longer matters
 		t.stop = nil // over: a later panel request leaves "Copied" alone
+		if ctx.Err() != nil {
+			return // still the newest request, so it is the app that is quitting: no failure, no panel
+		}
 		if err == nil {
 			c.Status("Copied", 1500*time.Millisecond)
 			return
