@@ -51,9 +51,9 @@
 
 ### Fixes
 
-- [ ] **FIXS-01**: Switching tabs or typing during a search never raises a cancelled-search error (the 18-backstops UAT script passes 20 runs in a row)
+- [x] **FIXS-01**: Switching tabs or typing during a search never raises a cancelled-search error (the 18-backstops UAT script passes 20 runs in a row)
 - [ ] **FIXS-02**: The launch-at-login checkbox shows the real macOS state when it changes while Settings is open
-- [ ] **FIXS-03**: The setup card shows the user's current Open hotkey after a rebind
+- [x] **FIXS-03**: The setup card shows the user's current Open hotkey after a rebind
 - [ ] **FIXS-04**: All 30 Info findings in 04-REVIEW are closed (fixed, already fixed, or accepted where the finding itself asks for no change), and the dead `panel:status` listener is gone
 - [ ] **FIXS-05**: The Info findings still open from the Phase 2 and Phase 3 reviews (up to 16, listed in 02-REVIEW-DISPOSITION and 03-REVIEW-DISPOSITION) are closed on the same terms as FIXS-04
 
@@ -112,9 +112,9 @@
 | GPHY-02 | Phase 7 | Pending |
 | GPHY-03 | Phase 7 | Pending |
 | GPHY-04 | Phase 7 | Pending |
-| FIXS-01 | Phase 5 | Pending |
+| FIXS-01 | Phase 5 | Complete |
 | FIXS-02 | Phase 5 | Pending |
-| FIXS-03 | Phase 5 | Pending |
+| FIXS-03 | Phase 5 | Complete |
 | FIXS-04 | Phase 9 | Pending |
 | FIXS-05 | Phase 9 | Pending |
 | RELS-08 | Phase 5 | Pending |

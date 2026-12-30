@@ -5,16 +5,16 @@ milestone_name: Drag & Discover
 current_phase: 05
 current_phase_name: Stable Base & Klipy File Actions
 status: executing
-stopped_at: Completed 05-01-PLAN.md
-last_updated: "2026-12-30T01:26:26.047Z"
+stopped_at: Completed 05-02-PLAN.md
+last_updated: "2026-12-30T01:38:54.514Z"
 last_activity: 2026-12-29
 last_activity_desc: Phase 05 execution started
-state_head: 2566e3468c7786ff9a8a0adb8c51e61b6c4dae69
+state_head: 2da6b9aaa75243a80af0a5297e8170410c03a4fe
 progress:
   total_phases: 5
   completed_phases: 0
   total_plans: 7
-  completed_plans: 1
+  completed_plans: 2
   percent: 0
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-29)
 ## Current Position
 
 Phase: 05 (Stable Base & Klipy File Actions) — EXECUTING
-Plan: 2 of 7
+Plan: 3 of 7
 Status: Ready to execute
 Last activity: 2026-12-29 — Phase 05 execution started
 
@@ -88,6 +88,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 4 P06 | 25min | 3 tasks | 3 files |
 | Phase 04 P08 | 91min | 3 tasks | 9 files |
 | Phase 05 P01 | 9 min | 2 tasks | 12 files |
+| Phase 05 P02 | 11 min | 2 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -191,6 +192,8 @@ Recent decisions affecting current work:
 - [v1.1 Roadmap]: Drag starts with a user-run go/no-go spike as the first plan of Phase 6. HideOnFocusLost stays on; a WindowLostFocus RegisterHook cancels it only during a drag (checked in beta.30 source, re-check on 3.2.0)
 - [Phase 05]: 05-01: Wails v3.2.0 pinned (go 1.26.0, toolchain go1.27.5) in one commit, dfed2b6; this replaces the beta.30 pin
 - [Phase 05]: 05-01: tray keeps two Open Gifsmith items toggled with SetHidden, because RemoveAccelerator crashes Wails 3.2.0 (wailsapp/wails#6893); wails3 3.2.0 writes its version to stderr
+- [Phase 05]: 05-02: a cancelled GifService call returns an empty page and nil; the panel also ignores the runtime's CancelledRejectionError, because the Go half alone clears only one of three cancel orderings
+- [Phase 05]: 05-02: the panel re-reads settings on panel:show, guarded by a settings:changed counter, so the setup card names the Open hotkey registered at launch
 
 ### Pending Todos
 
@@ -231,8 +234,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-30T01:26:26.013Z
-Stopped at: Completed 05-01-PLAN.md
+Last session: 2026-12-30T01:38:54.476Z
+Stopped at: Completed 05-02-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
