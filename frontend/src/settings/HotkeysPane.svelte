@@ -22,16 +22,17 @@
   let listenTimer: ReturnType<typeof setTimeout> | undefined;
   let offTest: (() => void) | undefined;
 
-  onMount(() => {
-    // A stored combo macOS refused at launch is not bound (the row shows Not set): say why (H4b).
-    for (const { slot } of ROWS) {
-      const refused = initial.hotkeysFailed[slot];
-      if (refused) say(slot, hotkeyErrorText('hotkey_register_failed_new', refused, ''), 'error');
-    }
-    return stopListening;
-  });
+  onMount(() => stopListening);
 
   const say = (slot: Slot, text: string, tone: 'secondary' | 'success' | 'error' = 'secondary') => (msg[slot] = { text, tone });
+
+  // A stored combo macOS refused is not bound (the row shows Not set): say why (H4b) whenever the row
+  // has nothing else to say.
+  function shown(slot: Slot) {
+    const refused = initial.hotkeysFailed[slot];
+    if (msg[slot]?.text || !refused) return msg[slot];
+    return { text: hotkeyErrorText('hotkey_register_failed_new', refused, ''), tone: 'error' as const };
+  }
 
   // '' clears the row's message (a recording started or succeeded); otherwise H1–H4b under the row.
   // The field keeps its combo either way.
@@ -91,6 +92,7 @@
 <svelte:window {onkeydown} />
 
 {#each ROWS as r, i (r.slot)}
+  {@const m = shown(r.slot)}
   <div class="settings-section">
     <span class="label" id="hk-{r.slot}-label">{r.label}</span>
     <div class="line">
@@ -113,14 +115,14 @@
         <button class="btn-secondary" aria-label="Clear {r.label} shortcut" disabled={!hk[r.slot]} onclick={() => change(r.slot, '')}>Clear</button>
       {/if}
     </div>
-    <p class="msg {msg[r.slot]?.tone ?? 'secondary'}" id="hk-{r.slot}-msg" role={msg[r.slot]?.tone === 'error' ? 'alert' : 'status'}>
-      {#if msg[r.slot]?.tone === 'error'}
+    <p class="msg {m?.tone ?? 'secondary'}" id="hk-{r.slot}-msg" role={m?.tone === 'error' ? 'alert' : 'status'}>
+      {#if m?.tone === 'error'}
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <circle cx="8" cy="8" r="6.25" />
           <path d="M8 5v3.5" />
           <circle class="dot" cx="8" cy="11" r="0.4" />
         </svg>
-      {/if}{msg[r.slot]?.text ?? ''}
+      {/if}{m?.text ?? ''}
     </p>
     {#if i === ROWS.length - 1}
       <p class="msg secondary">macOS doesn't warn when another app uses the same shortcut. Use Test to check yours.</p>

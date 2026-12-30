@@ -17,6 +17,13 @@ const open = B.getByRole("button", { name: "Open Gifsmith shortcut", exact: true
 if ((await open.innerText()).trim() !== "Not set") fail("Open shows " + (await open.innerText()));
 await B.getByText("macOS couldn't register ⌃⌥⌘G. Try a different shortcut.").waitFor({ timeout: 5000 });
 
+// A cancelled recording leaves the slot unbound, so it still says why.
+await open.click();
+await B.getByText("Type shortcut…").waitFor({ timeout: 3000 });
+await B.keyboard.press("Escape");
+await B.getByText("Type shortcut…").waitFor({ state: "detached", timeout: 3000 });
+await B.getByText("macOS couldn't register ⌃⌥⌘G. Try a different shortcut.").waitFor({ timeout: 2000 });
+
 const reset = B.getByRole("button", { name: "Reset to Default, Open Gifsmith shortcut" });
 if (await reset.isDisabled()) fail("Reset to Default is disabled while Open is unbound");
 await reset.click();
@@ -67,6 +74,12 @@ const favMsg = B.locator("#hk-favorites-msg");
 await B.waitForFunction(() => document.getElementById("hk-favorites-msg").textContent.trim() !== "");
 if ((await favMsg.innerText()).trim() !== "Couldn't save this setting. Try again.") fail("a Test that failed to arm says: " + (await favMsg.innerText()));
 await B.evaluate(() => (window.failCall = ""));
+
+// Once Open binds, the message goes.
+await open.click();
+await B.keyboard.press("Control+Alt+Meta+KeyH");
+await B.getByText("macOS couldn't register ⌃⌥⌘G. Try a different shortcut.").waitFor({ state: "detached", timeout: 5000 });
+if ((await open.innerText()).trim() !== "⌃⌥⌘H") fail("after binding another combo Open shows " + (await open.innerText()));
 
 if (errors.length) fail("page errors: " + errors.join("; "));
 console.log("UAT OK");
