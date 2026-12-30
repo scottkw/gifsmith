@@ -212,6 +212,40 @@ if (!(await content.innerText()).includes("Nothing in Recents matches “zzz”.
 await input.press("Escape");
 await page.locator("#tile-2").waitFor({ timeout: 2000 });
 
+// 03 IN-05: ⌘6 on the open Recents tab selects its first item.
+await page.locator("#tile-2").click();
+await page.locator("#tile-2[aria-selected=true]").waitFor({ timeout: 2000 });
+await page.keyboard.press("Meta+6");
+await page
+  .locator("#tile-0[aria-selected=true]")
+  .waitFor({ timeout: 3000 })
+  .catch(() => fail("03 IN-05: ⌘6 on Recents kept the old selection"));
+
+// 03 IN-01: a library read made before ⌘⌫ and answered after it does not bring the tile back. The
+// fetch wrapper holds the answer of LibraryService.Load (its $Call.ByID) until the removal is applied.
+await page.evaluate(() => {
+  const real = window.fetch;
+  window.uat = { release: null };
+  window.fetch = (url, init) => {
+    if (!String(url).includes("/wails/runtime") || JSON.parse(init.body).args?.methodID !== 833687807) return real(url, init);
+    window.fetch = real;
+    const answer = real(url, init);
+    return new Promise((resolve) => (window.uat.release = () => resolve(answer)));
+  };
+});
+await page.keyboard.press("Meta+6");
+await page.waitForFunction("window.uat.release", null, { timeout: 3000 });
+await page.waitForTimeout(400); // past the slow-load threshold
+await input.press("Meta+Backspace");
+await undoToast("Removed from Recents").waitFor({ timeout: 5000 });
+await page.waitForFunction("document.querySelectorAll('.tile').length === 2", null, { timeout: 3000 });
+await page.evaluate("window.uat.release()");
+await page.waitForTimeout(400);
+if ((await page.locator(".tile").count()) !== 2) fail("03 IN-01: a late library read restored the removed tile");
+if (await page.locator(".skeleton").count()) fail("03 IN-01: a skeleton stayed");
+await input.press("Meta+z");
+await page.locator("#tile-2").waitFor({ timeout: 5000 });
+
 // 7. Provider tab: ⌘⌫ and ⌘Z with no Undo toast are native editing in the input, never captured.
 await page.keyboard.press("Meta+4");
 await placeholder("Search The Finer Gifs Club");

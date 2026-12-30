@@ -19,11 +19,13 @@ import (
 	"testing"
 	"time"
 
+	"gifsmith/internal/budget"
 	"gifsmith/internal/platform"
 	"gifsmith/internal/provider"
 	"gifsmith/internal/provider/fakeapi"
 	"gifsmith/internal/provider/finergifs"
 	"gifsmith/internal/provider/giphy"
+	"gifsmith/internal/provider/httpx"
 	"gifsmith/internal/provider/klipy"
 	"gifsmith/internal/search"
 	"gifsmith/internal/settings"
@@ -89,7 +91,7 @@ func newSettings(t *testing.T, base string) settingsFixture {
 	events := []string{}
 	data := []any{}
 	dir := t.TempDir()
-	s = &SettingsService{Keys: keys, Store: settings.OpenStore(dir), Platform: &platform.Fake{}, Svc: svc, NewClient: newClient, Emit: func(n string, d ...any) {
+	s = &SettingsService{Keys: keys, Store: settings.OpenStore(dir), Platform: &platform.Fake{}, Svc: svc, NewClient: newClient, Budget: budget.Open(dir, nil), Emit: func(n string, d ...any) {
 		mu.Lock()
 		defer mu.Unlock()
 		events = append(events, n)
@@ -118,6 +120,99 @@ func captureLog(t *testing.T) *bytes.Buffer {
 	log.SetOutput(&buf)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	return &buf
+}
+
+// countRequests counts the fixture's provider calls as main.go does. No Clips probe: it runs in
+// the background, is counted too, and would outlive the hook.
+func countRequests(t *testing.T, f settingsFixture) {
+	t.Helper()
+	f.clips.HasKey = func() bool { return false }
+	httpx.OnResult = f.svc.Budget.Record
+	t.Cleanup(func() { httpx.OnResult = nil })
+}
+
+func TestRequestsLeftCountsTheKeyCheck(t *testing.T) {
+	f := newSettings(t, "")
+	countRequests(t, f)
+	ctx := context.Background()
+	if got := f.svc.RequestsLeft(ctx); got != (budget.Left{Giphy: 100, Klipy: 100}) {
+		t.Errorf("before any call: %+v", got)
+	}
+	if err := f.svc.SaveKey(ctx, "klipy", "uat-key-123"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.svc.RequestsLeft(ctx); got != (budget.Left{Giphy: 100, Klipy: 99}) {
+		t.Errorf("after saving a Klipy key: %+v", got)
+	}
+}
+
+// spend saves a first GIPHY key and tests it three times.
+func spend(t *testing.T) settingsFixture {
+	t.Helper()
+	f := newSettings(t, "")
+	countRequests(t, f)
+	ctx := context.Background()
+	if err := f.svc.SaveKey(ctx, "giphy", "uat-key-123"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.svc.RequestsLeft(ctx).Giphy; got != 99 {
+		t.Fatalf("a first key: %d left, want 99 (the call that checked it)", got)
+	}
+	for range 3 {
+		if err := f.svc.TestKey(ctx, "giphy"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return f
+}
+
+func TestSaveDifferentKeyStartsItsCount(t *testing.T) {
+	f := spend(t)
+	ctx := context.Background()
+	if err := f.svc.SaveKey(ctx, "giphy", "uat-key-456"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.svc.RequestsLeft(ctx).Giphy; got != 99 {
+		t.Errorf("another key: %d left, want 99", got)
+	}
+}
+
+func TestSaveSameKeyKeepsItsCount(t *testing.T) {
+	f := spend(t)
+	ctx := context.Background()
+	if err := f.svc.SaveKey(ctx, "giphy", "uat-key-123"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.svc.RequestsLeft(ctx).Giphy; got != 95 {
+		t.Errorf("the same key: %d left, want 95", got)
+	}
+}
+
+func TestRemoveKeyStartsTheCount(t *testing.T) {
+	f := spend(t)
+	ctx := context.Background()
+	if err := f.svc.RemoveKey(ctx, "giphy"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.svc.RequestsLeft(ctx).Giphy; got != 100 {
+		t.Errorf("removed: %d left, want 100", got)
+	}
+}
+
+func TestBudgetWriteFailureNeverFailsSaveKey(t *testing.T) {
+	f := newSettings(t, "")
+	file := filepath.Join(t.TempDir(), "a-file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.Budget = budget.Open(file, nil)
+	countRequests(t, f)
+	ctx := context.Background()
+	for _, key := range []string{"uat-key-123", "uat-key-456"} { // a Record, then a Record and a Reset
+		if err := f.svc.SaveKey(ctx, "giphy", key); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestSaveKeyVerifiesAndSeeds(t *testing.T) {
