@@ -73,8 +73,7 @@ func (r *recentsMenu) apply(groups []services.MenuGroup, note string) {
 }
 
 // SetRecents shows groups (in menu order) in the tray's Recents submenu, under the disabled line
-// note when it is not "". Call it from one goroutine, never the main one, and only after app.Run
-// started.
+// note when it is not "". Call it from one goroutine, and only after app.Run started.
 func (s *Shell) SetRecents(groups []services.MenuGroup, note string) {
 	application.InvokeSync(func() { s.recents.apply(groups, note) })
 }
