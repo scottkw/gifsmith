@@ -192,7 +192,7 @@ Line 2 of the rate-limit label is its own line in every size.
 | ↵, double-click | **Try Again** when offered; otherwise nothing (never copy) |
 | ⌘↵ | Nothing |
 | ⌘K, right-click | Action menu (below) |
-| ⌘⌫ | Filter box empty: remove from Favorites / Recents, with the existing Undo toast. Filter text present: left to the text box, so clearing the filter can never remove an entry the user cannot identify; remove through ⌘K instead |
+| ⌘⌫ | Same rule as on every library entry (03 IN-02): with the caret at the start of the text box and nothing selected in it, remove from Favorites / Recents, with the existing Undo toast, filter text or not. Otherwise it edits the text; remove through ⌘K instead |
 | ⌘⇧F | Add to / remove from Favorites |
 | ⌘⇧C, ⌘⇧M, ⌘O, ⌘S, ⌘I | Nothing, no toast |
 | Drag | Not draggable |
@@ -212,7 +212,7 @@ Centre: the sentence from the table, in the normal (not error) colour. The exist
 | In Details, offered | `↵ Try Again   ⌘K Actions   Esc Back` |
 | In Details, not offered | `⌘K Actions   Esc Back` |
 
-With filter text present, `⌘⌫ Remove` is left out of the hints and the ⌘K row shows no shortcut.
+With filter text present, `⌘⌫ Remove` is left out of the hints and the ⌘K row shows no shortcut, because ⌘⌫ then usually edits the text. These hints replace the normal ones in every case: a placeholder never shows `↵ Copy` or `⌘↵ Paste`, with or without filter text.
 
 Attribution stays `Powered by GIPHY` (official mark). Sentences are short enough to show whole beside it (checked with AppKit at 12px; confirm in WebKit).
 
@@ -353,4 +353,4 @@ Elements: E1 request note · E2 key card estimate · E3 placeholder tile · E4 p
 - [x] Dimension 6 Registry Safety: PASS
 - [x] Dimension 7 Inventory Provenance: PASS
 
-**Approval:** approved 2026-12-29 (visuals flagged three filter gaps; corrected in sections 3 to 5)
+**Approval:** approved 2026-12-29 (visuals flagged three filter gaps; corrected in sections 3 to 5). Changed after approval, 2026-12-29: ⌘⌫ on a placeholder follows the caret rule shipped in c2acf39 (section 3).
