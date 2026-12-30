@@ -24,12 +24,15 @@ await page.locator("section.content[aria-busy=false]").waitFor({ timeout: 10000 
 await page.evaluate(`(() => {
   const real = window.fetch.bind(window);
   const clock = Date.now;
-  const uat = (window.uat = { skew: 0, hold: false, held: [], asked: [], copied: [], pages: 0 });
+  const uat = (window.uat = { skew: 0, hold: false, held: [], asked: [], copied: [], pages: 0, holdPages: false, heldPages: [] });
   Date.now = () => clock() + uat.skew;
   window.fetch = async (url, init) => {
     const call = String(url).includes("/wails/runtime") ? JSON.parse(init.body).args : null;
     if (call?.methodID === ${COPY}) uat.copied.push(call.args[0].id);
-    if (call?.methodID === ${SEARCH} || call?.methodID === ${TRENDING}) uat.pages++;
+    if (call?.methodID === ${SEARCH} || call?.methodID === ${TRENDING}) {
+      uat.pages++;
+      if (uat.holdPages) await new Promise((r) => uat.heldPages.push(r));
+    }
     if (call?.methodID === ${DETAILS}) {
       uat.asked.push(call.args);
       if (uat.hold) await new Promise((r) => uat.held.push(r));
@@ -183,14 +186,17 @@ await page.locator("footer .center.success").waitFor({ timeout: 8000 });
 eq(await page.evaluate("window.uat.copied"), [labels.klipy[0]], "↵ on the Klipy entry");
 
 // 5. An entry without details: ↵ asks GIPHY once, and the menu's message gives way to the tile's state.
+// The box was emptied, so the GIPHY tab fetches trending: that answer is held and lands after the
+// failure, on the library tab, where it must leave the selection and the message alone.
+await page.evaluate("window.uat.holdPages = true");
 await page.keyboard.press("Meta+1");
 await placeholder("Search GIPHY");
-// The box was emptied, so the tab fetches trending: wait for it. An answer that lands on a library tab
-// resets its selection (App.svelte setResults, fixed outside this plan).
-await page.locator("header .busy").waitFor({ state: "detached", timeout: 10000 });
-await tile0();
+await page.waitForFunction("window.uat.heldPages.length > 0", null, { timeout: 5000 });
 await menuFail({ provider: "giphy", id: "gone-1", kind: "download_failed" });
 await lands("GIF 19, GIPHY, Not available from GIPHY", FAILED, "an entry without details");
+await page.evaluate("window.uat.holdPages = false; window.uat.heldPages.splice(0).forEach((r) => r())");
+await page.waitForTimeout(800); // the answer lands
+await lands("GIF 19, GIPHY, Not available from GIPHY", FAILED, "after the held answer");
 await page.evaluate("window.uat.asked.length = 0; window.uat.copied.length = 0; window.uat.hold = true");
 await input.press("Enter");
 await says("Loading this GIF…", "↵ on an entry without details");
