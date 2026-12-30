@@ -159,6 +159,7 @@ export function revokedMessage(providerLabel: string): string {
 // download folder's display name, never a path. 'text' = a link/Markdown/page-link copy or paste.
 export function actionErrorText(kind: string, g: Gif, action: 'copy' | 'download' | 'text' = 'copy', folder = 'Downloads'): string {
   if (kind === 'invalid_item') return "This GIF's details are incomplete. Pick another GIF.";
+  if (kind === 'drag_failed') return "Couldn't start the drag. Try again.";
   if (action === 'text') return "Couldn't copy to the clipboard. Try again.";
   const what = g.isClip ? 'an MP4' : 'a GIF';
   const [file, another] = g.isClip ? ['MP4', 'clip'] : ['GIF', 'GIF'];
