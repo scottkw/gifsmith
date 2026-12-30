@@ -53,7 +53,7 @@ await downloadsTo("uat-picked");
 // Hide original file names: the toast still names the folder (the gifsmith-{id} name is checked by the smoke run).
 const hide = B.getByRole("checkbox", { name: "Hide original file names" });
 if (await hide.isChecked()) fail("Hide original file names is on by default");
-await B.locator("text=Name downloads gifsmith-{id}.gif instead of using the GIF's title.").waitFor({ timeout: 3000 });
+await B.locator("text=Name downloads and dragged files gifsmith-{id}.gif instead of using the GIF's title.").waitFor({ timeout: 3000 });
 await hide.check();
 await B.waitForTimeout(300);
 await A.bringToFront();

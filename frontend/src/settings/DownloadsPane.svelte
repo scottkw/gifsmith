@@ -59,7 +59,7 @@
       </div>
     </div>
   </SettingRow>
-  <SettingRow label="File names" id="filenames-label" error={hideError} helper={"Name downloads gifsmith-{id}.gif instead of using the GIF's title."}>
+  <SettingRow label="File names" id="filenames-label" error={hideError} helper={"Name downloads and dragged files gifsmith-{id}.gif instead of using the GIF's title."}>
     <label class="check">
       <input type="checkbox" checked={snap.hideFilenames} onchange={(e) => toggleHide(e.currentTarget)} />
       Hide original file names

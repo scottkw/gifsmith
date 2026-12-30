@@ -78,7 +78,7 @@
   const HIDE_AFTER_COPY_MS = 400;
   const KEY_SAVED_MS = 2000;
   const DOWNLOAD_TOAST_MS = 5000;
-  const CROP_BUSY_MS = 300; // a square crop shows its busy state only if it is still running then (D-16)
+  const CROP_BUSY_MS = 300; // a square crop or a drag shows its busy state only if it is still running then (D-16)
   const DRAG_PX = 4; // a press that moves further than this is a drag
   const LIBRARY_SKELETON_MS = 300; // a library read slower than this shows the S2 skeleton
   const FAVORITE_TOAST_MS = 2000;
@@ -162,7 +162,12 @@
   let announcedUpdate = ''; // the release the T12 toast already announced this launch
   let copying = $state(false); // one Copy/Paste in flight; a second Enter would paste twice
   let overlay = $state(false); // the selected tile's busy overlay; for a crop it waits CROP_BUSY_MS
-  let press: { gif: Gif; i: number; x: number; y: number } | undefined; // a left press on a tile, not yet a drag
+  // Drag-out: press is a left press on a tile, not yet a drag. drag is the newest one, from recognition to
+  // Go's answer. held: its press still holds. out: the drag image is there. busy: its progress shows.
+  let press: { gif: Gif; i: number; x: number; y: number } | undefined;
+  let drag = $state<{ n: number; gif: Gif; held: boolean; out: boolean; busy: boolean } | null>(null);
+  let drags = 0;
+  const dragging = $derived(!!drag && (drag.held || drag.out)); // locks like a running copy
   let needsAccessibility = $state(false);
   let downloadFolder = untrack(() => initial.downloadDirName); // the download folder's display name, for F4
   // Paste hides the panel before ⌘V; a copied-only fallback message must survive to the next show.
@@ -218,6 +223,8 @@
   const primary = $derived(actionFor(prefs.primaryAction as ActionId, 'copy', items[selected]));
   const secondary = $derived(actionFor(prefs.secondaryAction as ActionId, 'paste', items[selected]));
   const libName = $derived(libTab ? libraryTab(libTab).label : '');
+  // What the grids and the preview get: the copy lock's overlay, or the dragged GIF's while it is selected.
+  const tileBusy = $derived(overlay || (!!drag?.busy && !!items[selected] && keyOf(items[selected]) === keyOf(drag.gif)));
   let previewLayer = $state<Preview>(); // for ⌘P
   const shown = $derived(view ? items[selected] : undefined); // the item of the open layer, either one
   const detail = $derived(view === 'details' ? shown : undefined);
@@ -433,7 +440,16 @@
     input.focus();
     // A click elsewhere only orders the panel out: this is how the page learns that it was hidden,
     // and a playing Clip must stop then.
-    document.addEventListener('visibilitychange', () => document.hidden && view === 'preview' && (view = ''));
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) return;
+      if (view === 'preview') view = '';
+      endDrag();
+    });
+    Events.On('drag:started', () => {
+      if (!drag) return;
+      drag = { ...drag, out: true, busy: false };
+      clearProgress();
+    });
     motionQuery.addEventListener('change', (e) => (reducedMotion = e.matches));
     Events.On('budget:changed', (e) => {
       budgetEvents++;
@@ -444,6 +460,7 @@
     setInterval(() => document.hidden || readRequests(), 60_000);
     Events.On('panel:show', (e) => {
       readRequests();
+      endDrag();
       clearTimeout(hideTimer); // a copy just before this show must not hide the panel again (02 IN-07)
       menuOpen = false; // never reopen on their own
       view = '';
@@ -571,7 +588,9 @@
   }
 
   // A later status replaces an earlier one, its action and its expiry; ms > 0 clears it after ms.
+  // Whoever speaks takes over from a drag that was let go: its download then ends in silence.
   function setStatus(text: string, t: typeof tone = '', action: ToastAction | null = null, ms = 0) {
+    if (!dragging) drag = null;
     status = text;
     tone = t;
     toastAction = action;
@@ -589,7 +608,12 @@
   // A transient status (copy result, error) clears on the next keystroke or selection change.
   // An Undo toast stays for its 5 s: the removal itself moved the selection (D-08).
   function clearTransient() {
-    if (!copying && !undoVisible()) setStatus('');
+    if (!copying && !dragging && !undoVisible()) setStatus('');
+  }
+
+  // Takes a drag's progress text away, and nothing else: an Undo toast survives.
+  function clearProgress() {
+    if (status === 'Downloading…') setStatus('');
   }
 
   const undoVisible = () => toastAction?.label === 'Undo';
@@ -1140,7 +1164,8 @@
   // A square crop shows the overlay and `Cropping…` only if it is still running after 300 ms.
   async function act(call: (g: Gif) => Promise<Result>, pasteIt: boolean, crop = false, failAs: 'copy' | 'text' = 'copy') {
     const g = items[selected];
-    if (copying || !g) return;
+    if (copying || dragging || !g) return;
+    drag = null; // before the crop's own delay
     copying = true;
     // Copying from a searched provider grid saves that search (D-13); trending and library filters never do.
     const p = active;
@@ -1187,7 +1212,7 @@
   // copy lock and busy overlay: one file action at a time.
   async function downloadItem() {
     const g = items[selected];
-    if (copying || !g) return;
+    if (copying || dragging || !g) return;
     copying = overlay = true;
     setStatus('Downloading…');
     try {
@@ -1204,15 +1229,29 @@
 
   // A left press on a tile may become a drag. Control-click is a right click; a placeholder has no file.
   function arm(e: MouseEvent) {
-    press = undefined; // the page may never have seen the last release: macOS had the mouse
+    letGo(); // the page may never have seen the last release: macOS had the mouse
     const tile = e.button === 0 && !e.ctrlKey && (e.target as Element).closest('.tile');
     const i = tile ? Number(tile.id.slice('tile-'.length)) : -1;
     const gif = items[i];
     if (gif && !placeholders.has(keyOf(gif))) press = { gif, i, x: e.clientX, y: e.clientY };
   }
 
+  // The button is up. A drag whose image is out ends with Go's answer instead.
+  function letGo() {
+    press = undefined;
+    if (drag) drag.held = false;
+  }
+
+  // The panel went away or came back: a drag without its image yet ends in silence.
+  function endDrag() {
+    press = undefined;
+    if (!drag || drag.out) return;
+    drag = null;
+    clearProgress(); // hidden can arrive before drag:started: the text must not return with the panel
+  }
+
   function onMouseMove(e: MouseEvent) {
-    if (!(e.buttons & 1)) press = undefined;
+    if (!(e.buttons & 1)) letGo();
     else if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > DRAG_PX) dragItem();
   }
 
@@ -1220,15 +1259,38 @@
   async function dragItem() {
     const { gif: g, i } = press!;
     press = undefined;
-    if (copying) return;
+    if (copying || dragging) return;
+    clearTimeout(hideTimer);
+    // The same GIF again while it still loads: its progress stays and belongs to the new press.
+    const again = !!drag?.busy && keyOf(drag.gif) === keyOf(g);
+    if (!again) clearTransient();
+    const n = ++drags;
+    drag = { n, gif: g, held: true, out: false, busy: again };
     if (items[i] && keyOf(items[i]) === keyOf(g)) pick(i);
     const p = active;
     const searched = libTab ? '' : states[p].itemsQ;
+    const busyTimer = setTimeout(() => {
+      if (drag?.n !== n || drag.out) return;
+      const d = drag;
+      setStatus('Downloading…'); // forgets a record that was let go: put it back
+      drag = { ...d, busy: true };
+    }, CROP_BUSY_MS);
+    // Only the newest drag, not taken over and not hidden away, may still speak.
+    const mine = () => {
+      if (drag?.n !== n) return false;
+      drag = null;
+      return true;
+    };
     try {
       const end = await dragOut({ ...g, query: searched });
       if (end === 'dropped' && searched) saveSearch(p, searched).then(() => refreshLibrary(), noop);
+      if (!mine()) return;
+      if (end === 'released') setStatus('Ready. Drag it again.');
+      else clearProgress();
     } catch (err) {
-      actionFailed(err, g, 'download');
+      if (mine()) actionFailed(err, g, 'download');
+    } finally {
+      clearTimeout(busyTimer);
     }
   }
 
@@ -1255,7 +1317,20 @@
   }
 </script>
 
-<svelte:window onmousemove={onMouseMove} onmouseup={() => (press = undefined)} />
+<!-- A context menu, a blur or a scroll (it does not bubble) ends a press that is not a drag yet. -->
+<!-- While the drag image is out no key reaches anything, an open menu included. -->
+<svelte:window
+  onmousemove={onMouseMove}
+  onmouseup={(e) => e.buttons & 1 || letGo()}
+  oncontextmenu={() => (press = undefined)}
+  onblur={() => (press = undefined)}
+  onscrollcapture={() => (press = undefined)}
+  onkeydowncapture={(e) => {
+    if (!drag?.out) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }}
+/>
 
 <!-- Clicks anywhere except a text field keep focus in the search input (the grid never takes focus). -->
 <!-- A mousedown outside the open action menu closes it without running anything. -->
@@ -1357,7 +1432,7 @@
               {cols}
               {tile}
               {selected}
-              {overlay}
+              overlay={tileBusy}
               favorites={favKeys}
               badges={libTab !== 'favorites'}
               reduced={reducedMotion}
@@ -1431,7 +1506,7 @@
             {cols}
             {tile}
             {selected}
-            {overlay}
+            overlay={tileBusy}
             favorites={favKeys}
             reduced={reducedMotion}
             covered={previewing}
@@ -1477,7 +1552,7 @@
       reduced={reducedMotion}
       gif={items[selected]}
       favorite={libTab !== 'favorites' && favKeys.has(keyOf(items[selected]))}
-      {overlay}
+      overlay={tileBusy}
       placeholder={unloaded}
       onmenu={() => contextMenu(-1)}
     />
