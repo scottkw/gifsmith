@@ -9,7 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -673,5 +675,86 @@ func TestKeepFailureLeavesNothing(t *testing.T) {
 	g.DownloadURL = "https://evil.example.test/a1.gif"
 	if _, err := s.Keep(context.Background(), g, false); !errors.Is(err, ErrNotAllowed) || hits.Load() != 0 {
 		t.Errorf("address outside the allowlist: %v after %d requests", err, hits.Load())
+	}
+}
+
+// queued reports that a goroutine waits inside Keep for the download of its GIF to end.
+func queued() bool {
+	buf := make([]byte, 1<<20)
+	for _, g := range strings.Split(string(buf[:runtime.Stack(buf, true)]), "\n\n") {
+		if strings.Contains(g, "[sync.Mutex.Lock") && strings.Contains(g, "staging.(*Store).Keep(") {
+			return true
+		}
+	}
+	return false
+}
+
+// Two downloads of one GIF would write the same .part file, so the second caller waits. A failed
+// first try leaves it its own, and no other GIF waits.
+func TestKeepOneDownloadPerGIF(t *testing.T) {
+	var sameGIF atomic.Int32
+	open := make(chan struct{})
+	h := fakeapi.Handler(fakeapi.Options{})
+	s, base, hits := newStore(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/a1.gif") && sameGIF.Add(1) == 1 {
+			<-open
+			http.Error(w, "broken", http.StatusInternalServerError)
+			return
+		}
+		h.ServeHTTP(w, r)
+	}))
+	release := sync.OnceFunc(func() { close(open) })
+	t.Cleanup(release) // before the server's Close, which waits for its handlers
+	type kept struct {
+		path string
+		err  error
+	}
+	keep := func(name string) <-chan kept {
+		ch := make(chan kept, 1)
+		go func() {
+			path, err := s.Keep(context.Background(), gif(base, name, "x"), false)
+			ch <- kept{path, err}
+		}()
+		return ch
+	}
+	answer := func(ch <-chan kept, who string) kept {
+		t.Helper()
+		select {
+		case k := <-ch:
+			return k
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s got no answer", who)
+			return kept{}
+		}
+	}
+	until := func(done func() bool) {
+		t.Helper()
+		for end := time.Now().Add(10 * time.Second); !done(); time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("timed out")
+			}
+		}
+	}
+
+	first := keep("a1")
+	until(func() bool { return sameGIF.Load() == 1 })
+	second := keep("a1")
+	until(func() bool { return sameGIF.Load() == 2 || queued() })
+	if n := sameGIF.Load(); n != 1 {
+		t.Errorf("%d requests for one GIF at once", n)
+	}
+	if k := answer(keep("b2"), "another GIF"); k.err != nil {
+		t.Errorf("another GIF, with a1 held up: %v", k.err)
+	}
+	release()
+	if k := answer(first, "the first"); !errors.Is(k.err, ErrDownload) {
+		t.Errorf("the first = %q, %v; want ErrDownload", k.path, k.err)
+	}
+	k := answer(second, "the second")
+	if fi, err := os.Stat(k.path); k.err != nil || err != nil || fi.Size() == 0 {
+		t.Errorf("the second, after its own try: %q, %v, %v", k.path, k.err, err)
+	}
+	if n := hits.Load(); n != 3 {
+		t.Errorf("%d requests, want 3: a1 twice, b2 once", n)
 	}
 }
