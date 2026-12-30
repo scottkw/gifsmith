@@ -102,7 +102,20 @@ await saveScreenshot(await B.screenshot(), "gifsmith-15-settings-sidebar.png");
 // ⌘, in the panel asks Go to open Settings (server build: the shell hides/shows nothing real).
 await A.bringToFront();
 await A.locator("input[role=combobox]").focus();
+// The call ID comes from the generated binding, as smoke-browser-loop.sh reads it; the page's fetch
+// is wrapped to see that call answered.
+await A.evaluate(async () => {
+  const src = await (await fetch("/bindings/gifsmith/internal/services/panelservice.ts")).text();
+  const id = src.match(/function OpenSettings\(\)[^]*?ByID\((\d+)/)[1];
+  const real = window.fetch;
+  window.fetch = async (url, init) => {
+    const res = await real(url, init);
+    if (String(init?.body).includes(id)) window.uatOpenSettings = res.status;
+    return res;
+  };
+});
 await A.keyboard.press("Meta+Comma");
+await A.waitForFunction("window.uatOpenSettings === 200", null, { timeout: 3000 }).catch(() => fail("Cmd+, did not call PanelService.OpenSettings"));
 await A.waitForTimeout(500);
 const center = await A.locator("footer .center").evaluate((el) => ({ cls: el.className, text: el.innerText }));
 if (center.cls.includes("error")) fail("Cmd+, showed an error toast: " + center.text);
