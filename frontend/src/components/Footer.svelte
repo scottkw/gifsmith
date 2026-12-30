@@ -17,6 +17,7 @@
     actionHint,
     onaction,
     onback,
+    placeholder = null,
   }: {
     attribution: 'giphy' | 'klipy' | 'finer' | ''; // '' = nothing to attribute (empty library tab)
     hints?: 'provider' | 'library' | 'details' | 'none'; // none: a library tab with nothing selected (P18)
@@ -30,12 +31,18 @@
     actionHint?: string;
     onaction?: () => void;
     onback?: () => void; // Details: the Esc Back hint is a button doing what Esc does
+    // The selected item has no details: these hints replace every variant. remove = the filter box is empty.
+    placeholder?: { tryAgain: boolean; remove: boolean } | null;
   } = $props();
 
   // The mark follows the resolved theme (a manual Light/Dark included), never a media query.
   let theme = $state(resolvedTheme());
   onMount(() => onTheme((t) => (theme = t)));
 </script>
+
+{#snippet escBack()}
+  <button class="back" aria-label="Close Details (Esc)" onclick={onback}><b>Esc</b> Back</button>
+{/snippet}
 
 <footer>
   <span class="attribution">
@@ -63,13 +70,13 @@
     <button class="secondary" title="Turn on Accessibility for Gifsmith so pastes happen automatically" onclick={onenable}
       >Enable Automatic Paste…</button
     >
+  {:else if placeholder}
+    <span class="hints"
+      >{#if placeholder.tryAgain}<b>↵</b> Try Again&nbsp;&nbsp;&nbsp;{/if}<b>⌘K</b> Actions{#if hints === 'details'}&nbsp;&nbsp;&nbsp;{@render escBack()}{:else if placeholder.remove}&nbsp;&nbsp;&nbsp;<b>⌘⌫</b> Remove{/if}</span
+    >
   {:else if hints === 'details'}
     <!-- Details: "↵ Copy   ⌘K Actions   Esc Back" -->
-    <span class="hints"
-      ><b>↵</b> {primary}&nbsp;&nbsp;&nbsp;<b>⌘K</b> Actions&nbsp;&nbsp;&nbsp;<button class="back" aria-label="Close Details (Esc)" onclick={onback}
-        ><b>Esc</b> Back</button
-      ></span
-    >
+    <span class="hints"><b>↵</b> {primary}&nbsp;&nbsp;&nbsp;<b>⌘K</b> Actions&nbsp;&nbsp;&nbsp;{@render escBack()}</span>
   {:else if hints === 'library'}
     <span class="hints"><b>↵</b> {primary}&nbsp;&nbsp;&nbsp;<b>⌘K</b> Actions&nbsp;&nbsp;&nbsp;<b>⌘⌫</b> Remove</span>
   {:else if hints === 'provider'}
