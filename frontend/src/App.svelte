@@ -9,6 +9,7 @@
     copy,
     copySquare,
     copyText,
+    details as lookupDetails,
     download,
     openPage,
     openSettings,
@@ -49,8 +50,9 @@
   } from './lib/api';
   import { updateToastText } from './lib/update';
   import { panelNote, type BudgetKey } from './lib/budget';
-  import { actionErrorText, downloadedText, errorState, libraryErrorText, pagingMessage, providerName, revokedMessage } from './lib/errors';
-  import { buildActions, type ActionId, type ActionRow } from './lib/actions';
+  import { actionErrorText, downloadedText, errorState, libraryErrorText, pagingMessage, placeholderFor, providerName, revokedMessage, type Placeholder } from './lib/errors';
+  import { buildActions, ON_PLACEHOLDER, type ActionId, type ActionRow } from './lib/actions';
+  import { begin, fail, forget, land, onShow, resolve, toAsk, toRetry, type Details } from './lib/details';
   import { move, nearEnd, routeKey } from './lib/grid';
   import { flatItems, moveSectioned, sections } from './lib/library';
   import { placeInDetails, placeMenu } from './lib/popover';
@@ -177,8 +179,23 @@
   let libSeq = 0;
   const keyOf = (g: Gif) => `${g.provider}:${g.id}`;
   const noop = () => {};
+  // GIPHY and Clips entries are saved as IDs: their details come from GIPHY when shown (GPHY-02) and are
+  // held here, for both library tabs, never on disk. An entry without them is a placeholder (GPHY-04).
+  let details = $state.raw<Details>({});
+  let visible = $state.raw<Gif[]>([]); // the library grid's rendered tiles
+  const saved = $derived(libTab && library ? library[libTab].map((e) => e.gif) : []);
+  const libGifs = $derived(saved.map((g) => resolve(g, details)));
+  const placeholders = $derived(
+    new Map(
+      saved.flatMap((g): [string, Placeholder][] => {
+        const p = placeholderFor(g, details[keyOf(g)], now);
+        return p ? [[keyOf(g), p]] : [];
+      }),
+    ),
+  );
+  const positions = $derived(new Map(flatItems(sections(libGifs, '')).map((g, i) => [keyOf(g), i + 1])));
   // The query filters library titles locally: no request, no debounce (D-06).
-  const libSections = $derived(libTab && library ? sections(library[libTab].map((e) => e.gif), query) : []);
+  const libSections = $derived(libTab && library ? sections(libGifs, query) : []);
   const libItems = $derived(flatItems(libSections));
   const favKeys = $derived(new Set(library?.favorites.map((e) => keyOf(e.gif)) ?? []));
   // What the selection indexes: the library's flat item list, or the provider grid.
@@ -188,8 +205,10 @@
   const secondary = $derived(actionFor(prefs.secondaryAction as ActionId, 'paste', items[selected]));
   const libName = $derived(libTab ? libraryTab(libTab).label : '');
   const detail = $derived(detailsOpen ? items[selected] : undefined);
+  // Set when the selected item has no details: nothing to copy, open or save.
+  const unloaded = $derived(libTab && items[selected] ? placeholders.get(keyOf(items[selected])) : undefined);
 
-  const footerCenter = $derived(status || items[selected]?.title || '');
+  const footerCenter = $derived(status || unloaded?.sentence || items[selected]?.title || '');
   const busy = $derived(!libTab && (cur.status === 'loading' || cur.status === 'refreshing'));
   // Library attribution follows the selected item's provider; nothing selected, nothing shown.
   const attribution = $derived(
@@ -248,7 +267,12 @@
       ? { note: pagingMessage(cur.pageErr, now, cur.pageErrAt), state: errorState(cur.pageErr, now, cur.pageErrAt) }
       : null,
   );
-  const retryAt = $derived(errView?.retryAt ?? pageView?.state?.retryAt);
+  // The end of the soonest wait among what is shown.
+  const retryAt = $derived.by(() => {
+    if (!libTab) return errView?.retryAt ?? pageView?.state?.retryAt;
+    const waits = [...placeholders.values()].flatMap((p) => p.retryAt ?? []);
+    return waits.length ? Math.min(...waits) : undefined;
+  });
 
   // Rate-limit countdown: refresh the copy once a minute and exactly when the window ends.
   $effect(() => {
@@ -263,15 +287,68 @@
     };
   });
 
+  // What is visible and not asked yet. A lookup in flight or failed counts as asked, so this settles.
+  $effect(() => {
+    const want = visible;
+    const d = details;
+    if (!libTab || !library || library.unreadable.includes(libTab)) return;
+    const asks = toAsk(saved, d, want);
+    untrack(() => asks.forEach((r) => lookup(r.provider, r.ids)));
+  });
+
+  async function lookup(provider: 'giphy' | 'clips', ids: string[]) {
+    details = begin(details, provider, ids);
+    try {
+      const answer = await lookupDetails(provider, ids);
+      applyDetails(land(details, provider, ids, answer, Date.now()));
+    } catch (e) {
+      now = Date.now();
+      applyDetails(fail(details, provider, ids, providerError(e) ?? { kind: 'http', provider }, now));
+    }
+  }
+
+  // An answer can change which entries are shown: the selected one stays selected while it is.
+  function applyDetails(next: Details) {
+    const g = libTab ? items[selected] : undefined;
+    details = next;
+    if (!g) return;
+    reselect(keyOf(g));
+    if (menuOpen && (!items[selected] || keyOf(items[selected]) !== keyOf(g))) closeMenu(); // its item left
+  }
+
+  // Selects k in the library list; if it is gone, the selection clamps.
+  function reselect(k: string) {
+    const i = libItems.findIndex((g) => keyOf(g) === k);
+    selected = i >= 0 ? i : Math.min(Math.max(selected, 0), libItems.length - 1);
+    if (!libItems[selected]) detailsOpen = false;
+  }
+
+  // Showing a library tab asks for failed lookups once more and drops answers over 10 minutes old.
+  function reshow() {
+    now = Date.now();
+    applyDetails(onShow(details, now));
+  }
+
+  // Try Again: the selected entry and the other failed ones of its provider, one request.
+  function tryAgain() {
+    const g = items[selected];
+    if (!g || !unloaded?.tryAgain) return;
+    const r = toRetry(saved, details, g);
+    if (r.ids.length) lookup(r.provider, r.ids);
+  }
+
   const byId = (list: ProviderStatus[]) => Object.fromEntries(list.map((p) => [p.id, p]));
   // One retry: without statuses the panel stays blank (02 IN-06).
   // shortcut: a bridge that fails twice still leaves it blank; add a message with Try Again if that is ever seen.
   const fetchProviders = () => providers().catch(providers);
   async function refreshProviders() {
     const before = clipsState;
+    const hadKey = statuses?.giphy?.configured;
     const list = await fetchProviders().catch(() => null);
     if (!list) return; // keep what is shown; the next providers:changed reads again
     statuses = byId(list);
+    // A first key: what failed without one is asked again. Only then: a lookup itself can reject a key.
+    if (hadKey === false && giphyKey) applyDetails(forget(details, 'all'));
     // IN-04: Clips just became enabled, so an error stored before (e.g. GIPHY offline at boot) is stale.
     // Only on enabled: clearing on 'unknown' would re-probe after every failed probe.
     if (clipsEnabled && clipsState !== before && states.clips.status === 'error') setResults('clips', null, null);
@@ -324,6 +401,7 @@
       if (!keepStatus && !toastAction) setStatus('');
       keepStatus = false;
       needsAccessibility = false;
+      if (libTab) reshow();
       refreshLibrary(); // a copy or paste while hidden may have changed Recents
       // Registering the hotkey at launch emits no settings:changed, so the first snapshot can be too old.
       const seen = settingsEvents;
@@ -392,9 +470,8 @@
     const prev = want ?? (libTab && items[selected] ? keyOf(items[selected]) : '');
     library = snap;
     if (!libTab) return;
-    const i = want === '' && libItems.length ? 0 : libItems.findIndex((g) => keyOf(g) === prev);
-    selected = i >= 0 ? i : Math.min(Math.max(selected, 0), libItems.length - 1);
-    if (!libItems[selected]) detailsOpen = false;
+    if (want === '' && libItems.length) selected = 0;
+    else reselect(prev);
   }
 
   // The Clips probe only means something after a GIPHY GIFs success with the key, so a start goes
@@ -553,9 +630,11 @@
     clearTimeout(timer); // a pending provider search must not fire for the filter text
     if (libTab !== id) {
       libTab = id;
+      visible = []; // the other grid's tiles
       clearTransient();
       selected = libItems.length ? 0 : -1;
     }
+    reshow();
     refreshLibrary(''); // '' = no item to keep: the first item of the fresh list
     tick().then(() => input.focus());
   }
@@ -704,6 +783,11 @@
           else if (a === 'copy' && !libTab && errView?.tryAgain) retry();
           return;
         }
+        // On a placeholder ↵ is Try Again and ⌘↵ is nothing.
+        if (unloaded) {
+          if (a === 'copy') runAction('retry');
+          return;
+        }
         runAction(a === 'copy' ? primary : secondary);
         return;
       case 'copyLink':
@@ -788,6 +872,7 @@
       favorited: favKeys.has(keyOf(g)),
       primary,
       secondary,
+      placeholder: unloaded ? { tryAgain: unloaded.tryAgain, filtered: !!query } : null,
     });
     menuOpen = true;
     await tick(); // measure the rendered menu, then place it before the browser paints
@@ -817,7 +902,12 @@
   function runAction(id: ActionId) {
     if (menuOpen) closeMenu();
     const g = items[selected];
+    // Every other action needs details a placeholder does not have.
+    if (unloaded && !ON_PLACEHOLDER.includes(id)) return;
     switch (id) {
+      case 'retry':
+        tryAgain();
+        return;
       case 'copy':
       case 'paste':
         run(id);
@@ -1069,6 +1159,7 @@
       <div class="details-layer">
         <DetailsPane
           gif={detail}
+          placeholder={unloaded}
           favorited={favKeys.has(keyOf(detail))}
           onopenpage={() => openItem(detail, openPage)}
           onopensource={() => openItem(detail, openSource)}
@@ -1118,11 +1209,14 @@
               favorites={favKeys}
               badges={libTab !== 'favorites'}
               reduced={reducedMotion}
+              {placeholders}
+              {positions}
+              onvisible={(gifs) => (visible = gifs)}
               onselect={select}
               onmenu={contextMenu}
               oncopy={(i) => {
                 select(i);
-                run('copy');
+                runAction(unloaded ? 'retry' : 'copy'); // a double-click on a placeholder is ↵
               }}
             />
           {/key}
@@ -1233,6 +1327,7 @@
     primary={shortLabel(primary)}
     secondary={shortLabel(secondary)}
     text={footerCenter}
+    placeholder={unloaded ? { tryAgain: unloaded.tryAgain, remove: !query } : null}
     {tone}
     {needsAccessibility}
     onenable={enableAutoPaste}

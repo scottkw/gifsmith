@@ -2,8 +2,9 @@
 //   bash scripts/smoke-browser-loop.sh --uat scripts/uat/12-library.js
 // Headless only, fixture keys only. The server build keeps its library files in bin/uat-config
 // (wiped by the smoke script each run), never the user's Application Support folder.
-// Copies land in Recents (⌘6), grouped by provider in slot order, newest first; Recents renders
-// from the saved snapshot, so it still works while GIPHY is rate-limited. ⌘⇧F favorites (⌘5),
+// Copies land in Recents (⌘6), grouped by provider in slot order, newest first. GIPHY entries load
+// from GIPHY when shown and are held for 10 minutes, so they still work while GIPHY is rate-limited;
+// a reloaded panel says so in their place, and the other providers' entries still copy. ⌘⇧F favorites (⌘5),
 // ⌘⌫ removes with a 5 s Undo (⌘Z), Clear Recents undoes as a whole, and ⌘⌫ / ⌘Z stay native
 // text editing on a provider tab and in a filter being typed.
 const page = await browser.newPage();
@@ -95,12 +96,13 @@ if (!(await label(0)).endsWith(", favorite")) fail("favorited tile label " + (aw
 await page.waitForFunction("!document.querySelector('footer .center').textContent.includes('Added to Favorites')", null, { timeout: 3500 });
 await recents();
 await page.locator(".header", { hasText: "GIPHY · 1" }).waitFor({ timeout: 5000 });
+await page.locator("#tile-0 img").waitFor({ timeout: 8000 });
 if (!(await page.locator("#tile-0 .fav").count())) fail("no star badge on the favorite in Recents");
 if (JSON.stringify(await headers()) !== JSON.stringify(["GIPHY · 1", "Finer Gifs · 2"])) fail("headers " + JSON.stringify(await headers()));
 if ((await label(0)) !== "GIPHY moment 1, GIPHY, favorite") fail("tile 0 label " + (await label(0)));
 if (!(await page.locator('footer img[alt="Powered by GIPHY"]').count())) fail("GIPHY mark for a selected GIPHY item");
 
-// 4. GIPHY rate-limited: Recents still renders every item and copies from the saved snapshot.
+// 4. GIPHY rate-limited: Recents still shows the GIFs it loaded, and copies them.
 await page.keyboard.press("Meta+1");
 await placeholder("Search GIPHY");
 await input.fill("ratelimit");
@@ -109,6 +111,7 @@ await recents();
 await input.fill(""); // the query is the Recents title filter; clearing it makes no request
 await page.locator("#tile-2").waitFor({ timeout: 5000 });
 if ((await page.locator(".tile").count()) !== 3) fail(`${await page.locator(".tile").count()} Recents tiles, want 3`);
+if (!(await page.locator("#tile-0 img").count())) fail("the loaded GIPHY GIF is gone while GIPHY is rate-limited");
 await copySelected();
 if (!(await center.innerText()).includes(COPIED)) fail("no copy toast from Recents while rate-limited");
 
@@ -254,5 +257,16 @@ await page.locator("#tile-0[aria-selected=true] img").waitFor({ timeout: 10000 }
 await input.press("Meta+Backspace");
 if ((await input.inputValue()) === "dwight") fail("⌘⌫ on a provider tab did not edit the input");
 if (await page.locator("footer .center", { hasText: "Removed" }).count()) fail("⌘⌫ on a provider tab removed something");
+
+// 8. A reloaded panel holds nothing: the GIPHY entry says why in its place, Finer Gifs still copy.
+await page.reload();
+await page.locator("section.content[aria-busy=false]").waitFor({ timeout: 10000 });
+await recents();
+await page.locator("#tile-0 .held", { hasText: "Limit reached" }).waitFor({ timeout: 8000 });
+if (!(await label(0)).startsWith("GIF 1, GIPHY, Limit reached")) fail("rate-limited GIPHY entry: " + (await label(0)));
+if ((await page.locator(".tile").count()) !== 3) fail("an entry vanished while rate-limited");
+await input.press("ArrowDown");
+await page.locator("#tile-1[aria-selected=true] img").waitFor({ timeout: 5000 });
+await copySelected();
 if (errors.length) fail("page errors: " + errors.join("; "));
 console.log("UAT OK");

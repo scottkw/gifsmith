@@ -23,6 +23,8 @@ export type { DownloadResult, Entry, Gif, KeyStatus, Page, ProviderStatus, Reque
 
 export const search = (p: string, q: string, cursor: string) => GifService.Search(p, q, cursor);
 export const trending = (p: string, cursor: string) => GifService.Trending(p, cursor);
+// Saved GIPHY or Clips IDs back to GIFs: {items, unchecked}. Rejects with a provider cause, and when cancelled.
+export const details = (p: string, ids: string[]) => GifService.Details(p, ids);
 // Requests left this hour, per key (an estimate; -1 = none); changes arrive as budget:changed.
 export const requestsLeft = () => SettingsService.RequestsLeft();
 // Key state arrives only as booleans; no call returns a key.

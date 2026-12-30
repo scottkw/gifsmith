@@ -144,7 +144,11 @@ await tab(1, "Search GIPHY");
 await page.locator("#tile-0").waitFor({ timeout: 8000 });
 await input.press("Meta+Shift+F");
 await page.locator("#tile-0 .fav").waitFor({ timeout: 5000 });
+// Opening it asks GIPHY for the favorite's details: one more request, counted from what was read.
+const beforeFavorites = (await left()).giphy;
 await tab(5, "Search Favorites");
+await page.locator("#tile-0 img").waitFor({ timeout: 8000 });
+if ((await left()).giphy !== beforeFavorites - 1) fail(`opening Favorites cost ${beforeFavorites - (await left()).giphy} requests, want 1`);
 await shows(`about ${(await left()).giphy} left`);
 await input.fill("zzz");
 await page.locator("section.content", { hasText: "No matches" }).waitFor({ timeout: 3000 });

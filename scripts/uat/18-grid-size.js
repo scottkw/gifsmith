@@ -99,7 +99,7 @@ await A.bringToFront();
 await input.press("Meta+Shift+F"); // favorite the selected GIF so Favorites has a grid
 await A.locator("footer .center.success", { hasText: "Added to Favorites" }).waitFor({ timeout: 5000 });
 await A.keyboard.press("Meta+5");
-await A.locator("#tile-0").waitFor({ timeout: 5000 });
+await A.locator("#tile-0 img").waitFor({ timeout: 8000 }); // loaded from GIPHY when shown
 await expectGrid("Favorites", 3, 192);
 
 // Small, third column: neither side holds 320px, so the menu narrows to 278px beside the tile.
@@ -115,6 +115,8 @@ await size("Search results", "Small").check();
 await A.bringToFront();
 await A.keyboard.press("Meta+6");
 await expectGrid("Small Recents", 5, 112);
+// A tile still loading offers fewer menu rows.
+await A.waitForFunction("document.querySelectorAll('#grid .tile img').length === document.querySelectorAll('#grid .tile').length", null, { timeout: 8000 });
 await input.press("ArrowRight");
 await input.press("ArrowRight");
 await A.locator("#tile-2[aria-selected=true]").waitFor({ timeout: 2000 });

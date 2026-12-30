@@ -68,7 +68,7 @@ const ROWS: Row[] = [
 ];
 
 // Everything else needs the details a placeholder does not have.
-const ON_PLACEHOLDER: ActionId[] = ['retry', 'favorite', 'removeRecent', 'clearRecents'];
+export const ON_PLACEHOLDER: ActionId[] = ['retry', 'favorite', 'removeRecent', 'clearRecents'];
 
 // Rows that do not apply are omitted, never greyed (D-03).
 export function buildActions(ctx: ActionCtx): ActionRow[] {
