@@ -72,7 +72,7 @@ func New(app *application.App, plat platform.Platform, trayIcon []byte) *Shell {
 	// not s.Hide: this runs inside a window callback and must not take s.mu.
 	s.panel.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		e.Cancel()
-		s.panel.Hide()
+		s.onMain(func() { s.panel.Hide() })
 	})
 
 	s.settings = app.Window.NewWithOptions(application.WebviewWindowOptions{
@@ -130,11 +130,27 @@ func New(app *application.App, plat platform.Platform, trayIcon []byte) *Shell {
 	return s
 }
 
+// onMain runs a window call on the main thread, or skips it once the app is quitting: Wails has freed
+// the windows by then, and its own check runs before the call waits for the main thread (3.2.0), so a
+// call queued behind the quit crashed. macOS quits the app when its login item is switched off.
+func (s *Shell) onMain(call func()) {
+	application.InvokeSync(func() {
+		if s.app.Context().Err() == nil {
+			call()
+		}
+	})
+}
+
+func (s *Shell) visible(w *application.WebviewWindow) (v bool) {
+	s.onMain(func() { v = w.IsVisible() })
+	return v
+}
+
 func (s *Shell) Toggle() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.panel.IsVisible() {
-		s.panel.Hide()
+	if s.visible(s.panel) {
+		s.onMain(func() { s.panel.Hide() })
 		return
 	}
 	s.show()
@@ -154,11 +170,11 @@ func (s *Shell) show() {
 	}
 	s.prev = app
 	if wa := s.plat.CursorScreenWorkArea(); wa.Width > 0 && wa.Height > 0 { // zero: no screen, keep position
-		s.panel.SetPosition(panelOrigin(wa, PanelWidth, PanelHeight))
+		s.onMain(func() { s.panel.SetPosition(panelOrigin(wa, PanelWidth, PanelHeight)) })
 	}
-	s.panel.Show()
-	s.panel.Focus() // Show() alone never makes a non-activating panel key
-	s.plat.FocusWebView(s.panel.NativeWindow())
+	s.onMain(func() { s.panel.Show() })
+	s.onMain(func() { s.panel.Focus() }) // Show() alone never makes a non-activating panel key
+	s.onMain(func() { s.plat.FocusWebView(s.panel.NativeWindow()) })
 	s.app.Event.Emit("panel:show")
 }
 
@@ -167,7 +183,7 @@ func (s *Shell) show() {
 func (s *Shell) ShowTab(tab string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	visible := s.panel.IsVisible()
+	visible := s.visible(s.panel)
 	if !visible {
 		s.show()
 	}
@@ -209,7 +225,7 @@ func (s *Shell) settingsInactive() {
 func (s *Shell) Hide() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.panel.Hide()
+	s.onMain(func() { s.panel.Hide() })
 }
 
 // Previous is the app that was frontmost when the panel was last shown.
@@ -224,8 +240,8 @@ func (s *Shell) Previous() platform.App {
 func (s *Shell) OpenSettings() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.panel.Hide()
-	if !s.settings.IsVisible() { // a re-open keeps the app captured at the first open
+	s.onMain(func() { s.panel.Hide() })
+	if !s.visible(s.settings) { // a re-open keeps the app captured at the first open
 		app, err := s.plat.FrontmostApp()
 		if err != nil {
 			log.Printf("frontmost app: %v", err)
@@ -236,12 +252,12 @@ func (s *Shell) OpenSettings() {
 	}
 	if !s.settingsPlaced {
 		if wa := s.plat.CursorScreenWorkArea(); wa.Width > 0 && wa.Height > 0 {
-			s.settings.SetPosition(settingsOrigin(wa, SettingsWidth, SettingsHeight))
+			s.onMain(func() { s.settings.SetPosition(settingsOrigin(wa, SettingsWidth, SettingsHeight)) })
 		}
 		s.settingsPlaced = true
 	}
-	s.settings.Show()
-	s.settings.Focus()
+	s.onMain(func() { s.settings.Show() })
+	s.onMain(func() { s.settings.Focus() })
 	s.app.Event.Emit("settings:show")
 }
 
@@ -260,13 +276,13 @@ func (s *Shell) PickFolder(start string) (string, error) {
 // HideSettings hides Settings and, when the panel is not up, asks the app that was frontmost when
 // it opened to come back (best effort). Window callbacks call it, so it never takes s.mu.
 func (s *Shell) HideSettings() {
-	s.settings.Hide()
+	s.onMain(func() { s.settings.Hide() })
 	s.app.Event.Emit("settings:hide") // General stops its Accessibility poll
 	s.settingsInactive()
 	s.vmu.Lock()
 	pid := s.settingsPrev
 	s.vmu.Unlock()
-	if pid != 0 && !s.panel.IsVisible() {
+	if pid != 0 && !s.visible(s.panel) {
 		if err := s.plat.ActivateApp(pid); err != nil {
 			log.Printf("settings closed: %v", err)
 		}
@@ -285,6 +301,6 @@ func (s *Shell) ApplyTheme(theme string) {
 	if theme == "dark" || (theme == "" && s.app.Env.IsDarkMode()) {
 		bg = application.NewRGB(0x1E, 0x1E, 0x1E)
 	}
-	s.panel.SetBackgroundColour(bg)
-	s.settings.SetBackgroundColour(bg)
+	s.onMain(func() { s.panel.SetBackgroundColour(bg) })
+	s.onMain(func() { s.settings.SetBackgroundColour(bg) })
 }
