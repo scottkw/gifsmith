@@ -504,6 +504,28 @@ func TestSetHotkeyResumesFirst(t *testing.T) {
 	}
 }
 
+// 04 IN-B09: a recorder restarting mid-SetHotkey must not slip between its Resume and Bind.
+func TestSuspendAndResumeWaitForSetHotkey(t *testing.T) {
+	f, _ := settingsWithHotkeys(t)
+	ctx := context.Background()
+	combo := []string{"Cmd+Ctrl+Option+H", "Cmd+Ctrl+Option+J"}
+	for i, call := range []func(context.Context){f.svc.SuspendHotkeys, f.svc.ResumeHotkeys} {
+		done := make(chan struct{})
+		f.svc.OnOpenHotkey = func(string) { // runs inside SetHotkey
+			go func() { call(ctx); close(done) }()
+			select {
+			case <-done:
+				t.Errorf("call %d ran while SetHotkey was in progress", i)
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+		if _, err := f.svc.SetHotkey(ctx, "open", combo[i]); err != nil {
+			t.Fatal(err)
+		}
+		<-done
+	}
+}
+
 func TestBindClear(t *testing.T) {
 	f := newHotkeys(t, settings.Hotkeys{Recents: "Cmd+Ctrl+Option+R"})
 	if err := f.h.Bind("recents", ""); err != nil {

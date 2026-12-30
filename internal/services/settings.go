@@ -45,7 +45,7 @@ type SettingsService struct {
 	DefaultDownloads string // ~/Downloads (bin/uat-downloads in the UAT build)
 
 	mu     sync.Mutex // serializes SaveKey, TestKey and RemoveKey end to end: the Keychain ends in the last call's state
-	hkMu   sync.Mutex // serializes SetHotkey: the Store ends with what is registered
+	hkMu   sync.Mutex // serializes SetHotkey, Suspend and Resume: the Store ends with what is registered
 	emitMu sync.Mutex // orders settings:changed events (changed)
 	// loginMu serializes login item changes and status reads, so a read never sees a half-done change.
 	loginMu sync.Mutex
@@ -656,10 +656,18 @@ func (s *SettingsService) SetHotkey(ctx context.Context, slot, accel string) (Sn
 }
 
 // SuspendHotkeys unregisters every Gifsmith hotkey while a recorder is capturing keys.
-func (s *SettingsService) SuspendHotkeys(ctx context.Context) { s.Hotkeys.Suspend() }
+func (s *SettingsService) SuspendHotkeys(ctx context.Context) {
+	s.hkMu.Lock() // never between SetHotkey's Resume and Bind
+	defer s.hkMu.Unlock()
+	s.Hotkeys.Suspend()
+}
 
 // ResumeHotkeys registers them again; also called when the Settings window hides or loses focus.
-func (s *SettingsService) ResumeHotkeys(ctx context.Context) { s.Hotkeys.Resume() }
+func (s *SettingsService) ResumeHotkeys(ctx context.Context) {
+	s.hkMu.Lock()
+	defer s.hkMu.Unlock()
+	s.Hotkeys.Resume()
+}
 
 // TestHotkey makes slot's next press within 5 s emit hotkey:test {slot}.
 func (s *SettingsService) TestHotkey(ctx context.Context, slot string) error {
