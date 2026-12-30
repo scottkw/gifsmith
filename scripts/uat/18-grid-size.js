@@ -2,8 +2,8 @@
 //   bash scripts/smoke-browser-loop.sh --uat scripts/uat/18-grid-size.js
 // Headless only, against the -tags server build. Page A is the panel, page B the Settings window's
 // page. Search results and Trending sizes lay the panel out in 5 / 4 / 3 columns (112 / 144 / 192 px
-// tiles); the action menu opens right or left by room, stays 8px inside and its bottom at or above
-// 440 (P19); right-click selects a tile and opens the menu (P15). Fixture key only.
+// tiles); the action menu opens right or left by room (narrowed in Small's middle column), stays 8px inside
+// and its bottom at or above 440 (P19); right-click selects a tile and opens the menu (P15). Fixture key only.
 const fail = (msg) => {
   throw new Error("UAT FAIL: " + msg);
 };
@@ -101,6 +101,39 @@ await A.locator("footer .center.success", { hasText: "Added to Favorites" }).wai
 await A.keyboard.press("Meta+5");
 await A.locator("#tile-0").waitFor({ timeout: 5000 });
 await expectGrid("Favorites", 3, 192);
+
+// Small, third column: neither side holds 320px, so the menu narrows to 278px beside the tile.
+// Recents has the most rows; every label and shortcut must still show in full.
+await A.keyboard.press("Meta+1");
+await expectGrid("GIPHY again", 5, 112);
+for (let i = 0; i < 3; i++) {
+  await input.press("Enter");
+  await A.locator("footer .center.success").waitFor({ timeout: 10000 });
+  await input.press("ArrowRight");
+}
+await size("Search results", "Small").check();
+await A.bringToFront();
+await A.keyboard.press("Meta+6");
+await expectGrid("Small Recents", 5, 112);
+await input.press("ArrowRight");
+await input.press("ArrowRight");
+await A.locator("#tile-2[aria-selected=true]").waitFor({ timeout: 2000 });
+await input.press("Meta+k");
+await dialog.waitFor({ timeout: 2000 });
+const mid = await A.locator("#tile-2").boundingBox();
+const box = await dialog.boundingBox();
+await saveScreenshot(await A.screenshot(), "gifsmith-18-menu-narrow.png");
+if (Math.abs(box.width - 278) > 0.5) fail("Small middle column: menu width " + box.width);
+if (box.x < mid.x + mid.width && box.x + box.width > mid.x) fail(`Small middle column: menu ${box.x}..${box.x + box.width} covers the tile ${mid.x}..${mid.x + mid.width}`);
+if (box.x < 8 - 0.5 || box.x + box.width > 712 + 0.5) fail(`Small middle column: menu spans ${box.x}..${box.x + box.width}`);
+const clipped = await dialog.evaluate((menu) => {
+  const edge = menu.getBoundingClientRect().right;
+  const bad = [...menu.querySelectorAll(".label, .hint")].filter((el) => el.scrollWidth > el.clientWidth || el.getBoundingClientRect().right > edge);
+  const list = menu.querySelector("[role=listbox]");
+  return { rows: menu.querySelectorAll("[role=option]").length, bad: bad.map((el) => el.textContent), sideways: list.scrollWidth > list.clientWidth };
+});
+if (clipped.rows !== 15) fail("Recents menu rows " + clipped.rows);
+if (clipped.bad.length || clipped.sideways) fail("cut off at 278px: " + JSON.stringify(clipped));
 
 if (errors.length) fail("page error: " + errors[0]);
 console.log("UAT OK");

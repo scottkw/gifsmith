@@ -2,17 +2,20 @@
   // ⌘K action menu (UI-SPEC "Action menu popover" / "Action menu behavior", D-01..D-04). Rows come
   // from lib/actions.ts and run through App's dispatcher via onrun; ⌘ shortcuts bubble up to App.
   import { filterActions, type ActionId, type ActionRow } from '../lib/actions';
+  import { MENU_W } from '../lib/popover';
 
   let {
     rows,
     left,
     top,
+    width = MENU_W,
     onrun,
     onclose,
   }: {
     rows: ActionRow[];
     left: number;
     top: number;
+    width?: number;
     onrun: (id: ActionId) => void;
     onclose: () => void;
   } = $props();
@@ -61,7 +64,7 @@
   }
 </script>
 
-<div class="menu" role="dialog" aria-label="Actions" style="left: {left}px; top: {top}px" bind:this={root}>
+<div class="menu" role="dialog" aria-label="Actions" style="left: {left}px; top: {top}px; width: {width}px" bind:this={root}>
   <div class="filter">
     <input
       bind:this={field}
@@ -111,7 +114,6 @@
     position: fixed;
     z-index: 10;
     box-sizing: border-box;
-    width: 320px;
     background: var(--bg);
     border: 1px solid var(--hairline);
     border-radius: 12px;
