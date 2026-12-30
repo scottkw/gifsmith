@@ -59,8 +59,14 @@ func TestClamp(t *testing.T) {
 		t.Errorf("ClampTitle(short) = %q", got)
 	}
 	odd := "a" + strings.Repeat("é", MaxIDBytes) // 2-byte runes straddle the byte limit
-	if got := ClampID(odd); len(got) != MaxIDBytes-1 || !utf8.ValidString(got) || !strings.HasPrefix(odd, got) {
-		t.Errorf("ClampID: %d bytes, valid %v; want %d valid bytes", len(got), utf8.ValidString(got), MaxIDBytes-1)
+	// 183 bytes are left for the prefix: "a" and 91 whole runes, then "-" and 16 hex digits.
+	if got := ClampID(odd); len(got) != MaxIDBytes || !utf8.ValidString(got) || !strings.HasPrefix(got, "a"+strings.Repeat("é", 91)+"-") {
+		t.Errorf("ClampID: %d bytes, valid %v, %q", len(got), utf8.ValidString(got), got)
+	}
+	// 03 IN-07: ids that differ only past the limit stay distinct.
+	shared := strings.Repeat("a", MaxIDBytes)
+	if ClampID(shared+"x") == ClampID(shared+"y") {
+		t.Error("ClampID merged two ids that share a 200-byte prefix")
 	}
 	if got := ClampID(strings.Repeat("a", MaxIDBytes)); len(got) != MaxIDBytes {
 		t.Errorf("ClampID(at limit) = %d bytes, want %d", len(got), MaxIDBytes)

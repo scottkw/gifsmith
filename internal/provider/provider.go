@@ -4,6 +4,8 @@ package provider
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,16 +45,19 @@ func ClampTitle(s string) string {
 	return s
 }
 
-// ClampID shortens s to at most MaxIDBytes bytes, never splitting a rune.
+// ClampID shortens s to at most MaxIDBytes bytes, never splitting a rune. A shortened id ends in
+// a hash of the whole one, so ids that share a long prefix stay distinct.
 func ClampID(s string) string {
 	if len(s) <= MaxIDBytes {
 		return s
 	}
-	i := MaxIDBytes
+	sum := sha256.Sum256([]byte(s))
+	suffix := "-" + hex.EncodeToString(sum[:8])
+	i := MaxIDBytes - len(suffix)
 	for i > 0 && !utf8.RuneStart(s[i]) {
 		i--
 	}
-	return s[:i]
+	return s[:i] + suffix
 }
 
 // DefaultPageSize is the page size when the user has not chosen one.

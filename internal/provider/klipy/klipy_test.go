@@ -169,7 +169,7 @@ func TestLongSlugClamped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Items) != 1 || p.Items[0].ID != slug[:provider.MaxIDBytes] || p.Items[0].Title != string([]rune(slug)[:provider.MaxTitleRunes]) {
+	if len(p.Items) != 1 || p.Items[0].ID != provider.ClampID(slug) || p.Items[0].Title != string([]rune(slug)[:provider.MaxTitleRunes]) {
 		t.Errorf("items = %+v, want id and title clamped", p.Items)
 	}
 }
