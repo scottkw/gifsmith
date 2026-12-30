@@ -16,9 +16,12 @@ v=$(sed -n 's/^const Version = "\(.*\)"$/\1/p' internal/services/updates.go)
 
 grep -qxF "  VERSION: \"$v\"" build/darwin/Taskfile.yml || fail "build/darwin/Taskfile.yml: VERSION is not \"$v\""
 grep -qxF "VERSION='$v'" scripts/verify-release.sh || fail "scripts/verify-release.sh: VERSION is not '$v'"
-for key in CFBundleShortVersionString CFBundleVersion; do
-  got=$(plutil -extract "$key" raw build/darwin/Info.plist) || fail "build/darwin/Info.plist: no $key"
-  [ "$got" = "$v" ] || fail "build/darwin/Info.plist: $key is '$got', not '$v'"
+grep -qxF "  version: \"$v\" # The application version" build/config.yml || fail "build/config.yml: info.version is not \"$v\""
+for plist in build/darwin/Info.plist build/darwin/Info.dev.plist; do
+  for key in CFBundleShortVersionString CFBundleVersion; do
+    got=$(plutil -extract "$key" raw "$plist") || fail "$plist: no $key"
+    [ "$got" = "$v" ] || fail "$plist: $key is '$got', not '$v'"
+  done
 done
 [ -f "docs/release-notes-$v.md" ] || fail "docs/release-notes-$v.md is missing"
 
