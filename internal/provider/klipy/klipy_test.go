@@ -114,7 +114,7 @@ func TestMapping(t *testing.T) {
 		Height:      498,
 		Size:        4001918,
 	}
-	ad := provider.Gif{Provider: provider.Klipy, ID: "sponsored-1", Title: "Sponsored", PreviewURL: "https://ads.example.test/sm.gif", DownloadURL: "https://ads.example.test/hd.gif"}
+	ad := provider.Gif{Provider: provider.Klipy, ID: "sponsored-1", Title: "Sponsored", PreviewURL: "https://ads.example.test/sm.gif", DownloadURL: "https://ads.example.test/hd.gif", Ad: true}
 	if len(p.Items) != 2 || !reflect.DeepEqual(p.Items[0], want) || !reflect.DeepEqual(p.Items[1], ad) {
 		t.Fatalf("items = %+v, want [%+v %+v] (an ad with GIF renditions stays in place; one without is skipped)", p.Items, want, ad)
 	}
@@ -126,6 +126,27 @@ func TestMapping(t *testing.T) {
 	}
 	if strings.Contains(logs.String(), "http") {
 		t.Errorf("log line carries a URL: %q", logs.String())
+	}
+}
+
+// KLPY-03: only the exact value "ad" marks an ad, and marking one never moves it.
+func TestAdType(t *testing.T) {
+	var items []string
+	for _, typ := range []string{"gif", "ad", "", "AD"} {
+		it := item("t-"+typ, "https://s/sm.gif", "", "https://s/hd.gif")
+		items = append(items, strings.Replace(it, `"type":"gif"`, fmt.Sprintf(`"type":%q`, typ), 1))
+	}
+	c, _, _ := stubClient(t, 200, body(1, false, items...))
+	p, err := c.Search(context.Background(), "cat", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, g := range p.Items {
+		got = append(got, fmt.Sprintf("%s=%t", g.ID, g.Ad))
+	}
+	if want := "t-gif=false t-ad=true t-=false t-AD=false"; strings.Join(got, " ") != want {
+		t.Errorf("items = %v, want %s", got, want)
 	}
 }
 
@@ -331,6 +352,12 @@ func TestFixturePaging(t *testing.T) {
 	}
 	if dups != 2 {
 		t.Errorf("klipy-dup appears %d times on page 1, want 2", dups)
+	}
+	// Items 2 and 3 are the ads: adjacent, and one shares its slug with the plain item 1.
+	for i, g := range p.Items {
+		if want := i == 1 || i == 2; g.Ad != want {
+			t.Errorf("item %d (%s) Ad = %t, want %t", i+1, g.ID, g.Ad, want)
+		}
 	}
 	if g := p.Items[0]; !strings.HasSuffix(g.PreviewURL, "/media/klipy-1-sm.gif") || !strings.HasSuffix(g.DownloadURL, "/media/klipy-1-hd.gif") {
 		t.Errorf("item 0 = %+v, want fixture media URLs", g)

@@ -93,6 +93,8 @@ type Gif struct {
 	PreviewURL  string `json:"previewUrl"`  // grid only
 	DownloadURL string `json:"downloadUrl"` // copy only
 	IsClip      bool   `json:"isClip"`
+	// Ad: Klipy marked the item as an ad; it is labelled and stays where Klipy put it (ad label scope).
+	Ad bool `json:"ad,omitempty"`
 	// Optional metadata, filled only from fields the vendor response carries (absent = unknown).
 	// Width/Height/Size describe the file Copy puts on the clipboard.
 	Width  int      `json:"width,omitempty"`
