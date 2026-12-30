@@ -101,7 +101,7 @@ func TestRecentsPersistAcrossStores(t *testing.T) {
 		Items   []Entry `json:"items"`
 	}
 	b, _ := os.ReadFile(path)
-	if err := json.Unmarshal(b, &f); err != nil || f.Version != 1 || len(f.Items) != 1 {
+	if err := json.Unmarshal(b, &f); err != nil || f.Version != 2 || len(f.Items) != 1 {
 		t.Fatalf("recents.json = %s, %v", b, err)
 	}
 	got := (&Store{Dir: s.Dir, Allow: allow}).Snapshot().Recents
@@ -393,8 +393,8 @@ func TestUnreadableFileNeverOverwritten(t *testing.T) {
 func TestUnknownVersionNeverOverwritten(t *testing.T) {
 	s := newStore(t)
 	path := filepath.Join(s.Dir, "favorites.json")
-	v2 := []byte(`{"version":2,"items":[]}`)
-	if err := os.WriteFile(path, v2, 0o600); err != nil {
+	v3 := []byte(`{"version":3,"items":[]}`)
+	if err := os.WriteFile(path, v3, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if fmt.Sprint(s.Snapshot().Unreadable) != "[favorites]" {
@@ -403,7 +403,7 @@ func TestUnknownVersionNeverOverwritten(t *testing.T) {
 	if err := s.SetFavorite(gifN(provider.GIPHY, "a"), true); !errors.Is(err, ErrUnreadable) {
 		t.Errorf("SetFavorite: %v, want ErrUnreadable", err)
 	}
-	if b, _ := os.ReadFile(path); string(b) != string(v2) {
+	if b, _ := os.ReadFile(path); string(b) != string(v3) {
 		t.Errorf("favorites.json = %q, want it untouched", b)
 	}
 }

@@ -38,7 +38,9 @@ var (
 
 type Entry struct {
 	Gif provider.Gif `json:"gif"`
-	At  int64        `json:"at"` // unix ms: added (Favorites) or last used (Recents)
+	// Query is the search text that found a GIPHY or Clips recent: the item's only name on disk.
+	Query string `json:"query,omitempty"`
+	At    int64  `json:"at"` // unix ms: added (Favorites) or last used (Recents)
 }
 
 // Snapshot is everything the library tabs render. Lists are never nil; Unreadable names the
