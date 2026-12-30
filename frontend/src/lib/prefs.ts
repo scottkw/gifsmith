@@ -1,6 +1,5 @@
 // Search-pane option lists (UI-SPEC "Search"): Go owns the allowed codes, the webview names them.
 import type { ActionId } from './actions';
-import type { Gif } from './api';
 
 export type Option = { value: string; label: string };
 
@@ -33,18 +32,6 @@ export const DEFAULT_ACTIONS: { id: ActionId; label: string; short: string }[] =
   { id: 'pasteMarkdown', label: 'Paste Markdown', short: 'Paste Markdown' },
   { id: 'download', label: 'Download GIF', short: 'Download' },
 ];
-
-type ActionPrefs = { primaryAction: string; secondaryAction: string; klipyFileActions: boolean };
-const FILE_ACTIONS: string[] = ['copy', 'paste', 'download'];
-
-// The action ↵ (primary) or ⌘↵ (secondary) runs on g. While Klipy file actions are gated (RELS-04),
-// a file action on a Klipy item runs as Copy Link (↵) or Paste Link (⌘↵); a Clip runs the chosen
-// action, which Go performs on its MP4.
-export function effectiveAction(g: Gif | undefined, which: 'primary' | 'secondary', p: ActionPrefs): ActionId {
-  const id = (which === 'primary' ? p.primaryAction : p.secondaryAction) as ActionId;
-  if (g?.provider === 'klipy' && !p.klipyFileActions && FILE_ACTIONS.includes(id)) return which === 'primary' ? 'copyLink' : 'pasteLink';
-  return id;
-}
 
 // Footer short label of an action (UI-SPEC "Footer hints").
 export const shortLabel = (id: ActionId): string => DEFAULT_ACTIONS.find((a) => a.id === id)?.short ?? id;

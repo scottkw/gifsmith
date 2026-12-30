@@ -39,7 +39,6 @@
   let launchAtLogin = $derived(initial.launchAtLogin);
   let actions = $derived({ primaryAction: initial.primaryAction, secondaryAction: initial.secondaryAction });
   let actionError = $state('');
-  const gated = $derived(!initial.klipyFileActions); // a build constant: it never changes at run time
   let themeError = $state('');
   let loginError = $state('');
   const savedLogin = $derived(initial.launchAtLogin); // changes only when the value does
@@ -301,7 +300,6 @@
     label="Secondary action (⌘↵)"
     id="secondary-label"
     error={actionError}
-    helper={gated ? 'Klipy GIFs always copy and paste as links.' : ''}
   >
     {@render actionPicker('secondaryAction', 'secondary-label')}
   </SettingRow>
