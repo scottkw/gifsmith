@@ -144,3 +144,37 @@ test('↵ and ⌘↵ hints sit on the chosen rows; other rows keep their own sho
   assert.deepEqual([hint('paste').hint, hint('paste').keys], ['', '']);
   assert.equal(hint('copyMarkdown').hint, '⌘⇧M');
 });
+
+test('a placeholder menu offers only Try Again and the library rows, whatever ↵ and ⌘↵ are set to', () => {
+  const stub = gif({ previewUrl: '', downloadUrl: '', pageUrl: 'https://giphy.com/gifs/x' });
+  const rows = (o: Partial<ActionCtx>) => buildActions({ ...ctx(stub), tab: 'recents', placeholder: { tryAgain: true, filtered: false }, ...o });
+  const ids = (o: Partial<ActionCtx>) => rows(o).map((r) => r.id);
+
+  assert.deepEqual(ids({}), ['retry', 'favorite', 'removeRecent', 'clearRecents']);
+  assert.deepEqual(rows({})[0], { id: 'retry', label: 'Try Again', hint: '↵', keys: 'Enter', group: 1, destructive: false });
+  assert.deepEqual(rows({}).map((r) => r.hint), ['↵', '⌘⇧F', '⌘⌫', '']);
+  assert.deepEqual(rows({}).map((r) => r.label), ['Try Again', 'Add to Favorites', 'Remove from Recents', 'Clear Recents']);
+  assert.deepEqual(ids({ tab: 'favorites' }), ['retry', 'favorite']);
+  assert.equal(rows({ tab: 'favorites' })[1].label, 'Remove from Favorites');
+  assert.deepEqual(ids({ placeholder: { tryAgain: false, filtered: false }, inDetails: true }), ['favorite', 'removeRecent', 'clearRecents']);
+
+  // With filter text ⌘⌫ edits the text: the Remove row names no shortcut. ⌘⇧F stays.
+  const filtered = rows({ placeholder: { tryAgain: true, filtered: true } });
+  const remove = filtered.find((r) => r.id === 'removeRecent')!;
+  assert.deepEqual([remove.hint, remove.keys], ['', '']);
+  assert.equal(filtered.find((r) => r.id === 'favorite')!.keys, 'Meta+Shift+F');
+
+  for (const chosen of ['copy', 'paste', 'favorite', 'details', 'download', 'removeRecent'] as const) {
+    const r = rows({ primary: chosen, secondary: 'favorite' });
+    assert.deepEqual(r.map((x) => x.id), ['retry', 'favorite', 'removeRecent', 'clearRecents'], chosen);
+    assert.deepEqual(r.map((x) => x.keys), ['Enter', 'Meta+Shift+F', 'Meta+Backspace', ''], chosen);
+  }
+});
+
+test('an ordinary item never offers Try Again, and filtering does not touch its shortcuts', () => {
+  for (const c of [ctx(gif()), { ...ctx(gif()), tab: 'recents' as const, placeholder: null }]) {
+    assert.ok(!buildActions(c).some((r) => r.id === 'retry'));
+  }
+  const r = buildActions({ ...ctx(gif()), tab: 'recents' }).find((x) => x.id === 'removeRecent')!;
+  assert.equal(r.keys, 'Meta+Backspace');
+});

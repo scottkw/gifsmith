@@ -13,13 +13,14 @@ export type Row =
 export const HEADER_ROW = 32;
 
 // Groups gifs (newest first) by provider; filter is a trimmed, case-insensitive title substring.
-export function sections(gifs: Gif[], filter: string): Section[] {
+// keep holds on to entries the filter cannot judge: placeholders, whose title is not known.
+export function sections(gifs: Gif[], filter: string, keep?: (g: Gif) => boolean): Section[] {
   const f = filter.trim().toLowerCase();
-  const keep = f ? gifs.filter((g) => (g.title ?? '').toLowerCase().includes(f)) : gifs;
+  const shown = f ? gifs.filter((g) => (g.title ?? '').toLowerCase().includes(f) || keep?.(g)) : gifs;
   const out: Section[] = [];
   let start = 0;
   for (const s of SLOTS) {
-    const items = keep.filter((g) => g.provider === s.id);
+    const items = shown.filter((g) => g.provider === s.id);
     if (!items.length) continue;
     out.push({ provider: s.id, label: s.label, items, start });
     start += items.length;

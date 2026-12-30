@@ -1,6 +1,7 @@
 // Provider error -> UI-SPEC copy rows (E1–E5f, E2, E6). No Svelte or DOM imports so node --test can
 // load it. Copy is built only from the provider name and the HTTP status: never a URL, body or key.
 import type { Gif, ProviderErr } from './api';
+import { needsLookup, type Detail } from './details.ts';
 import { glyphs } from './hotkeys.ts';
 
 export type ErrorState = { id: 'E1' | 'E3' | 'E4' | 'E5' | 'E5f'; heading: string; body: string; tryAgain: boolean; retryAt?: number };
@@ -68,6 +69,59 @@ export function errorState(e: ProviderErr, now: number, receivedAt = now): Error
   // http, or anything unrecognised. A 2xx status means an empty or invalid body (D-23): no "(HTTP 200)".
   const code = status && (status < 200 || status >= 300) ? ` (HTTP ${status})` : '';
   return { id: 'E5', heading: `${name} isn't responding`, body: `${name} returned an error${code}. ${SWITCH}`, tryAgain: true };
+}
+
+// A GIPHY or Clips library entry without its details (07-UI-SPEC section 3): the tile's label lines
+// and the footer and Details sentence. Phase 8 repeats these sentences word for word.
+export type Placeholder = {
+  loading: boolean;
+  label: string[];
+  sentence: string;
+  tryAgain: boolean;
+  retryAt?: number; // only while a known wait is still running
+};
+
+export const clipsSpentText = 'Reopen Gifsmith to check Clips again.';
+
+const held = (label: string[], sentence: string, tryAgain = true, retryAt?: number): Placeholder => ({
+  loading: false,
+  label,
+  sentence,
+  tryAgain,
+  retryAt,
+});
+
+// null = nothing to hold back: loaded, or a provider that needs no lookup. An entry nobody has asked
+// for yet is Loading: the tile shows and is asked for in the same moment.
+export function placeholderFor(g: Gif, d: Detail | undefined, now: number): Placeholder | null {
+  if (!needsLookup(g.provider) || d?.state === 'loaded') return null;
+  const what = g.provider === 'clips' ? 'clip' : 'GIF';
+  if (!d || d.state === 'loading') return { loading: true, label: [], sentence: `Loading this ${what}…`, tryAgain: false };
+  if (d.state === 'gone') return held(['Not available from GIPHY'], `GIPHY didn't return this ${what}. It may be gone.`);
+  const { err, at } = d;
+  switch (err.kind) {
+    case 'network':
+      return held(["Can't reach GIPHY"], "Can't reach GIPHY. Check your connection.");
+    case 'timeout':
+      return held(['GIPHY is taking too long'], 'GIPHY is taking too long.');
+    case 'rate_limited': {
+      const left = remaining(err, now, at);
+      if (left === null) return held(['Limit reached', 'Try again later'], 'GIPHY limit reached. Try again later.');
+      if (left <= 0) return held(['Limit reached'], 'GIPHY limit reached.');
+      const retryAt = at + (err.retryAfterSec ?? 0) * 1000;
+      const time = clock(retryAt);
+      return held(['Limit reached', `until ${time}`], `GIPHY limit reached. Try again at ${time}.`, false, retryAt);
+    }
+    case 'key_missing':
+      return held(['Add a GIPHY key'], 'Add your GIPHY key on the GIPHY tab (⌘1).');
+    case 'key_rejected':
+      return held(['GIPHY rejected your key'], 'GIPHY rejected your key. Change it in Settings.');
+    case 'clips_disabled': // Go's name for 401, 403 and 404 on the Clips lookup
+      return held(['Key not approved for Clips'], "Your GIPHY key isn't approved for Clips.");
+  }
+  const status = err.status ?? 0;
+  const code = status && (status < 200 || status >= 300) ? ` (HTTP ${status})` : '';
+  return held(["GIPHY isn't responding"], `GIPHY isn't responding${code}.`);
 }
 
 // Row shown in place of the next page (S9a E2 / S12a E6).
