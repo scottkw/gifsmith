@@ -41,3 +41,9 @@ test('providerLine names the provider, then MP4 for Clips, then In Favorites', (
   assert.equal(providerLine(gif({ provider: 'finergifs' as Gif['provider'] }), false), 'The Finer Gifs Club');
   assert.equal(providerLine(gif(), true), 'GIPHY · In Favorites');
 });
+
+test('providerLine names a Klipy ad before In Favorites', () => {
+  const ad = gif({ provider: 'klipy' as Gif['provider'], ad: true });
+  assert.equal(providerLine(ad, false), 'Klipy · Ad');
+  assert.equal(providerLine(ad, true), 'Klipy · Ad · In Favorites');
+});
