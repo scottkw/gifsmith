@@ -25,5 +25,34 @@ if ((await open.innerText()).trim() !== "Not set") fail("after the refused reset
 if (await reset.isDisabled()) fail("Reset to Default disabled after the refused retry");
 await saveScreenshot(await B.screenshot(), "gifsmith-17-hotkeys-open-unbound.png");
 
+// Keeps every bound call's request body, so a step can wait for the call it must make.
+await B.evaluate(() => {
+  const real = window.fetch.bind(window);
+  window.calls = [];
+  window.fetch = (url, init) => {
+    window.calls.push(String(init?.body));
+    return real(url, init);
+  };
+});
+
+// A pane switch that unmounts a recording field still resumes the hotkeys (no blur to rely on).
+const resumeID = await B.evaluate(async () => {
+  const src = await (await fetch("/bindings/gifsmith/internal/services/settingsservice.ts")).text();
+  return /function ResumeHotkeys\([\s\S]*?ByID\((\d+)/.exec(src)[1];
+});
+const fav = B.getByRole("button", { name: "Open Favorites shortcut", exact: true });
+await fav.click();
+await B.getByText("Type shortcut…").waitFor({ timeout: 3000 });
+await B.evaluate(() => {
+  window.calls = [];
+  // Chromium blurs a removed focused element; engines need not, so swallow it.
+  window.addEventListener("blur", (e) => e.stopImmediatePropagation(), { capture: true, once: true });
+  window._wails.dispatchWailsEvent({ name: "settings:reveal" });
+});
+await B.getByRole("heading", { name: "General" }).waitFor({ timeout: 5000 });
+await B.waitForTimeout(500);
+if (!(await B.evaluate((id) => window.calls.some((b) => b.includes(id)), resumeID))) fail("unmounting a recording field did not resume the hotkeys");
+await B.getByRole("tab", { name: "Hotkeys" }).click();
+
 if (errors.length) fail("page errors: " + errors.join("; "));
 console.log("UAT OK");
