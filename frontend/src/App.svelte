@@ -296,7 +296,6 @@
         input.select();
       }
     });
-    Events.On('panel:status', (e) => setStatus(String(e.data)));
     Events.On('providers:changed', refreshProviders);
     Events.On('settings:changed', (e) => {
       settingsEvents++;
