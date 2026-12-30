@@ -57,6 +57,10 @@ func (s *Store) Fetch(ctx context.Context, g provider.Gif) (string, error) {
 	return s.FetchMax(ctx, g, s.limit())
 }
 
+// Keep is Fetch for a drag: the file has its download name, and one that is there already is
+// returned without a request.
+func (s *Store) Keep(context.Context, provider.Gif, bool) (string, error) { return "", ErrDownload }
+
 // FetchMax is Fetch with a byte cap of maxBytes: a larger download is ErrTooLarge and leaves nothing.
 func (s *Store) FetchMax(ctx context.Context, g provider.Gif, maxBytes int64) (string, error) {
 	body, ext, done, err := s.media(ctx, g, maxBytes)

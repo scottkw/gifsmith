@@ -45,7 +45,11 @@ type ActionService struct {
 	// HideFilenames names downloads gifsmith-{id} instead of the title slug; nil means off.
 	HideFilenames func() bool
 	// Recents records every successful copy or paste (D-07); nil records nothing.
-	Recents      interface{ Touch(provider.Gif) error }
+	Recents interface{ Touch(provider.Gif) error }
+	// DragStaging keeps every dragged file until quit, apart from the clipboard's (DRAG-05).
+	DragStaging *staging.Store
+	// StartDrag is Shell.Drag: it blocks until the drag has ended.
+	StartDrag    func(path string, press int) (string, error)
 	turn         turn   // one action at a time: no racing pasteboard writes, no double ⌘V
 	lastDownload string // the file Show in Finder reveals; guarded by the panel's turn
 }
@@ -367,6 +371,9 @@ func (a *ActionService) RequestAccessibility(ctx context.Context) (bool, error) 
 func (a *ActionService) ServiceShutdown() error {
 	return a.Staging.Clear()
 }
+
+// Drag drags the GIF's file (a Clip's MP4) into another app and returns how that ended.
+func (a *ActionService) Drag(context.Context, provider.Gif) (string, error) { return "", nil }
 
 // DownloadResult names the saved file and its folder for the toast; never a path.
 type DownloadResult struct {

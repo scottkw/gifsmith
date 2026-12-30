@@ -25,6 +25,13 @@ type Fake struct {
 	Lang, Region string
 	// NeedsApproval is what LoginItemNeedsApproval reports.
 	NeedsApproval bool
+	press         int // EndPress calls so far
+	// ButtonUp makes Press report that no button is held.
+	ButtonUp bool
+	// DragEnd and DragErr are what StartDrag returns ("" = dropped); DuringDrag runs in the middle of it.
+	DragEnd    string
+	DragErr    error
+	DuringDrag func()
 }
 
 func (f *Fake) Note(s string) {
@@ -100,3 +107,9 @@ func (f *Fake) SetAppearance(mode string) error {
 	f.Note("SetAppearance:" + mode)
 	return nil
 }
+
+func (f *Fake) Press() int { return 0 }
+
+func (f *Fake) EndPress() {}
+
+func (f *Fake) StartDrag(unsafe.Pointer, string, int, func()) (string, error) { return "", nil }

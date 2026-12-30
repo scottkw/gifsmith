@@ -51,7 +51,11 @@ func newService(t *testing.T, f *platform.Fake) (*ActionService, fixture) {
 	dir := t.TempDir()
 	st := &staging.Store{Dir: dir, HTTP: srv.Client(), Allow: func(_ provider.ID, u *url.URL) bool { return u.Host == host }}
 	g := provider.Gif{Provider: provider.FinerGifs, ID: "office-1", Title: "Office moment 1", DownloadURL: srv.URL + "/media/office-1.gif"}
-	return &ActionService{Platform: f, Staging: st, Hide: func() { f.Note("hide") }}, fixture{gif: g, dir: dir, hits: &hits}
+	drags := &staging.Store{Dir: t.TempDir(), HTTP: st.HTTP, Allow: st.Allow}
+	return &ActionService{Platform: f, Staging: st, DragStaging: drags, Hide: func() { f.Note("hide") },
+		StartDrag: func(path string, press int) (string, error) {
+			return f.StartDrag(nil, path, press, func() {})
+		}}, fixture{gif: g, dir: dir, hits: &hits}
 }
 
 // calls returns f.Calls with a CopyFile of a .gif staged under dir replaced by staged.

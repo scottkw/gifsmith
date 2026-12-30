@@ -203,3 +203,9 @@ func appearanceCode(mode string) (int, error) {
 	}
 	return 0, errUnknownAppearance
 }
+
+func (darwin) Press() int { return 0 }
+
+func (darwin) EndPress() {}
+
+func (darwin) StartDrag(unsafe.Pointer, string, int, func()) (string, error) { return "", nil }

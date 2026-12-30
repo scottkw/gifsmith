@@ -22,3 +22,8 @@ func (stub) PasteShortcut() error             { return ErrUnsupported }
 func (stub) RevealFile(string) error          { return ErrUnsupported }
 func (stub) SetAppearance(string) error       { return ErrUnsupported }
 func (stub) SystemLocale() (string, string)   { return "", "" }
+func (stub) Press() int                       { return 0 }
+func (stub) EndPress()                        {}
+func (stub) StartDrag(unsafe.Pointer, string, int, func()) (string, error) {
+	return "", ErrUnsupported
+}

@@ -601,3 +601,77 @@ func TestWriteDerived(t *testing.T) {
 		}
 	}
 }
+
+func TestKeep(t *testing.T) {
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		clip, hide bool
+		want       string
+	}{
+		"gif":    {want: "the-office-a1.gif"},
+		"clip":   {clip: true, want: "the-office-a1.mp4"},
+		"hidden": {hide: true, want: "gifsmith-a1.gif"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, base, hits := newStore(t, nil)
+			g := gif(base, "a1", "The Office")
+			if tc.clip {
+				g = clip(base, "a1", "The Office")
+			}
+			saved, err := s.Save(ctx, g, saveDir(t), tc.hide)
+			if err != nil {
+				t.Fatal(err)
+			}
+			hits.Store(0)
+			path, err := s.Keep(ctx, g, tc.hide)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rel, _ := filepath.Rel(s.Dir, path)
+			if !regexp.MustCompile(`^[0-9a-f]{16}/` + regexp.QuoteMeta(tc.want) + `$`).MatchString(rel) {
+				t.Errorf("Keep = %q under Dir, want <16 hex>/%s", rel, tc.want)
+			}
+			if filepath.Base(path) != filepath.Base(saved) {
+				t.Errorf("Keep names it %q, Save %q", filepath.Base(path), filepath.Base(saved))
+			}
+			want, err := os.ReadFile(saved)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := os.ReadFile(path); err != nil || string(got) != string(want) {
+				t.Errorf("kept file: %d bytes, %v; want the %d of the download", len(got), err, len(want))
+			}
+			again, err := s.Keep(ctx, g, tc.hide)
+			if err != nil || again != path || hits.Load() != 1 {
+				t.Errorf("second Keep = %q, %v after %d requests; want the same file after 1", again, err, hits.Load())
+			}
+			if err := os.RemoveAll(s.Dir); err != nil {
+				t.Fatal(err)
+			}
+			if again, err = s.Keep(ctx, g, tc.hide); err != nil || again != path || hits.Load() != 2 {
+				t.Errorf("Keep after the folder was deleted = %q, %v after %d requests", again, err, hits.Load())
+			}
+			if _, err := os.Stat(path); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
+func TestKeepFailureLeavesNothing(t *testing.T) {
+	s, base, hits := newStore(t, nil)
+	for _, name := range []string{"broken-1", "html-1"} {
+		if path, err := s.Keep(context.Background(), gif(base, name, "x"), false); err == nil || path != "" {
+			t.Errorf("Keep(%s) = %q, %v; want an error", name, path, err)
+		}
+	}
+	if got := entries(t, s.Dir); len(got) != 0 {
+		t.Errorf("a failed download left %q", got)
+	}
+	hits.Store(0)
+	g := gif(base, "a1", "x")
+	g.DownloadURL = "https://evil.example.test/a1.gif"
+	if _, err := s.Keep(context.Background(), g, false); !errors.Is(err, ErrNotAllowed) || hits.Load() != 0 {
+		t.Errorf("address outside the allowlist: %v after %d requests", err, hits.Load())
+	}
+}

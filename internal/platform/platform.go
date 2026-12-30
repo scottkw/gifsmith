@@ -50,4 +50,21 @@ type Platform interface {
 	// SystemLocale is the first preferred language (BCP 47, e.g. "pt-BR") and the region code
 	// (e.g. "DE"); either may be "" when macOS reports none.
 	SystemLocale() (lang, region string)
+	// Press numbers the left press that is held now: a new number for every press, 0 while the
+	// button is up. A drag starts only for the press it was asked with.
+	Press() int
+	// EndPress makes a press that is still held stop counting.
+	EndPress()
+	// StartDrag drags the file at path out of the window while press is held and blocks until the
+	// drag has ended; not for the main thread. started runs once the drag image is there. An error
+	// means macOS did not start the drag, or never reported its end.
+	StartDrag(nsWindow unsafe.Pointer, path string, press int, started func()) (string, error)
 }
+
+// How a drag ended.
+const (
+	DragDropped   = "dropped"   // the target took the file
+	DragCancelled = "cancelled" // released over nothing, refused, or Esc
+	DragReleased  = "released"  // the press was over before the drag could start
+	DragHidden    = "hidden"    // the panel was hidden before the drag could start
+)

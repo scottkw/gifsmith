@@ -89,3 +89,14 @@ func TestAppearanceCode(t *testing.T) {
 		t.Errorf("appearanceCode(neon) err = %v, want the fixed unknown appearance error", err)
 	}
 }
+
+// The file is checked before any AppKit call: `go test` has no main run loop to hop to.
+func TestStartDragNeedsAFile(t *testing.T) {
+	dir := t.TempDir()
+	for _, path := range []string{filepath.Join(dir, "gone.gif"), dir} {
+		end, err := darwin{}.StartDrag(nil, path, 1, func() { t.Error("started") })
+		if err == nil || end != "" {
+			t.Errorf("StartDrag(%q) = %q, %v; want an error", path, end, err)
+		}
+	}
+}
