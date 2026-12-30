@@ -193,6 +193,10 @@ func main() {
 		hk.Start(store.Get().Hotkeys) // the server build's fake: server mode never fires ApplicationStarted (and has no tray)
 	}
 
+	// Loads the library now, which converts a version 1 file at launch. It stays after
+	// application.New: a second launch exits in there and so never converts.
+	lib.Snapshot()
+
 	// Staging holds only the clipboard's file; nothing from an earlier run is kept (D-17).
 	// ActionService.ServiceShutdown clears it again at quit.
 	if err := stage.Clear(); err != nil {

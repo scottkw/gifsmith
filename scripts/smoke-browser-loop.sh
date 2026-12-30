@@ -15,6 +15,10 @@
 # releases answer; unset, it offers Gifsmith 9.9.0.
 # UAT_SEED_FAVORITES='<bytes>' seeds bin/uat-config/favorites.json (e.g. a corrupt file); a --uat
 # run then also fails if the app changed that file (an unreadable library file is never overwritten).
+# UAT_SEED_V1_FAVORITES=mixed seeds a version 1 favorites.json, as release 1.0.x wrote it, with GIPHY,
+# Clips and Finer Gifs entries on the fixture host, which then listens on FIXTURE_PORT (default
+# SERVER_PORT + 1000). A --uat run then also fails unless the file became version 2 and the seed was
+# kept byte for byte as favorites.json.v1.bak.
 # UAT_SEED_BUDGET=G,K seeds bin/uat-config/budget.json with G GIPHY and K Klipy requests made a few
 # minutes ago, so the request estimate starts at 100-G and 100-K.
 # UAT_SEED_SETTINGS='<bytes>' seeds bin/uat-config/settings.json; a --uat run then also fails unless
@@ -48,13 +52,17 @@ if [ -n "$UAT_SCRIPT" ]; then
   case "$RUN_VIA" in *FAKE_UPDATE=tamper*) : "${FAKE_UPDATE:=tamper}" ;; *FAKE_UPDATE=current*) : "${FAKE_UPDATE:=current}" ;; esac
   case "$RUN_VIA" in *FAKE_PICK_FOLDER=*) : "${FAKE_PICK_FOLDER:=$(sed -E 's/.*FAKE_PICK_FOLDER=([^ ]+).*/\1/' <<<"$RUN_VIA")}" ;; esac
   case "$RUN_VIA" in *"UAT_SEED_FAVORITES='{not json'"*) : "${UAT_SEED_FAVORITES:={not json}" ;; esac
+  case "$RUN_VIA" in *UAT_SEED_V1_FAVORITES=mixed*) : "${UAT_SEED_V1_FAVORITES:=mixed}" ;; esac
   case "$RUN_VIA" in *"UAT_SEED_SETTINGS='{not json'"*) : "${UAT_SEED_SETTINGS:={not json}" ;; esac
   case "$RUN_VIA" in *UAT_SEED_BUDGET=*) : "${UAT_SEED_BUDGET:=$(sed -E 's/.*UAT_SEED_BUDGET=([^ ]+).*/\1/' <<<"$RUN_VIA")}" ;; esac
 fi
 
 fail() { echo "SMOKE FAIL: $*" >&2; exit 1; }
 
-for port in "$SERVER_PORT" "$VITE_PORT"; do
+FIXTURE_PORT=""
+[ -z "${UAT_SEED_V1_FAVORITES:-}" ] || FIXTURE_PORT="${FIXTURE_PORT:-$((SERVER_PORT + 1000))}"
+
+for port in "$SERVER_PORT" "$VITE_PORT" $FIXTURE_PORT; do
   if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
     echo "port $port already has a listener; not touching it:" >&2
     lsof -nP -iTCP:"$port" -sTCP:LISTEN >&2 || true
@@ -78,6 +86,18 @@ if [ -n "${UAT_SEED_SETTINGS:-}" ]; then
   printf '%s' "$UAT_SEED_SETTINGS" >bin/uat-config/settings.json
 fi
 
+if [ -n "${UAT_SEED_V1_FAVORITES:-}" ]; then
+  mkdir -p bin/uat-config
+  node -e 'const media = `http://127.0.0.1:${process.argv[1]}/media/`;
+    const item = (provider, id, title, at) => ({ gif: { provider, id, title, previewUrl: `${media}${id}.gif`,
+      downloadUrl: `${media}${id}.${provider === "clips" ? "mp4" : "gif"}`, isClip: provider === "clips" }, at });
+    process.stdout.write(JSON.stringify({ version: 1, items: [
+      item("giphy", "giphy-2", "GIPHY moment 2", 5000), item("finergifs", "office-2", "Office moment 2", 4000),
+      item("clips", "clip-1", "GIPHY clip 1", 3000), item("giphy", "giphy-1", "GIPHY moment 1", 2000),
+      item("finergifs", "office-1", "Office moment 1", 1000)] }));' "$FIXTURE_PORT" >bin/uat-seed-v1.json
+  cp bin/uat-seed-v1.json bin/uat-config/favorites.json
+fi
+
 if [ -n "${UAT_SEED_BUDGET:-}" ]; then
   mkdir -p bin/uat-config
   node -e 'const [g, k] = process.argv[1].split(",").map(Number);
@@ -99,7 +119,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-WAILS_SERVER_PORT="$SERVER_PORT" FAKE_FINER="${FAKE_FINER:-}" FAKE_CLIPS="${FAKE_CLIPS:-}" FAKE_AUTOSTART="${FAKE_AUTOSTART:-}" \
+WAILS_SERVER_PORT="$SERVER_PORT" FAKE_ADDR="${FIXTURE_PORT:+127.0.0.1:$FIXTURE_PORT}" FAKE_FINER="${FAKE_FINER:-}" FAKE_CLIPS="${FAKE_CLIPS:-}" FAKE_AUTOSTART="${FAKE_AUTOSTART:-}" \
   FAKE_HOTKEY_FAIL="${FAKE_HOTKEY_FAIL:-}" FAKE_PICK_FOLDER="${FAKE_PICK_FOLDER:-}" FAKE_UPDATE="${FAKE_UPDATE:-}" bin/gifsmith-server >bin/smoke-server.log 2>&1 &
 PIDS+=("$!")
 # exec so the recorded PID is vite itself, not a wrapper subshell.
@@ -131,6 +151,12 @@ if [ "$MODE" = uat ]; then
   if [ -n "${UAT_SEED_FAVORITES:-}" ] && [ "$(cat bin/uat-config/favorites.json)" != "$UAT_SEED_FAVORITES" ]; then
     echo "UAT FAIL: the seeded favorites.json was changed" >&2
     exit 1
+  fi
+  if [ -n "${UAT_SEED_V1_FAVORITES:-}" ]; then
+    cmp -s bin/uat-seed-v1.json bin/uat-config/favorites.json.v1.bak ||
+      { echo "UAT FAIL: favorites.json.v1.bak is not the seeded version 1 file" >&2; exit 1; }
+    grep -q '^{"version":2,' bin/uat-config/favorites.json ||
+      { echo "UAT FAIL: the seeded favorites.json is not version 2" >&2; exit 1; }
   fi
   if [ -n "${UAT_SEED_SETTINGS:-}" ]; then
     baks=(bin/uat-config/settings.json.*.bak)

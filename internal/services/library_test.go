@@ -57,6 +57,7 @@ func TestLibraryServiceErrorKinds(t *testing.T) {
 	ctx := context.Background()
 	l := libService(t)
 	bad := libGif("a")
+	bad.Provider = provider.Klipy
 	bad.DownloadURL = "https://evil.test/a.gif"
 	if _, err := l.SetFavorite(ctx, bad, true); actionKind(err) != "invalid_item" {
 		t.Errorf("invalid gif: %v, want invalid_item", err)
@@ -102,5 +103,18 @@ func TestLibraryServiceWriteFailureKeepsList(t *testing.T) {
 	}
 	if _, err := l.Undo(ctx); err != nil {
 		t.Errorf("Undo with nothing removed: %v, want nil", err) // the failed removal filled no Undo slot
+	}
+}
+
+// GPHY-04: an entry known by its ID alone can be favorited and removed through the webview's calls.
+func TestLibraryServiceIDOnlyFavorite(t *testing.T) {
+	ctx := context.Background()
+	l := libService(t)
+	g := provider.Gif{Provider: provider.GIPHY, ID: "a"}
+	if snap, err := l.SetFavorite(ctx, g, true); err != nil || len(snap.Favorites) != 1 {
+		t.Fatalf("SetFavorite on: %+v, %v", snap, err)
+	}
+	if snap, err := l.SetFavorite(ctx, g, false); err != nil || len(snap.Favorites) != 0 {
+		t.Fatalf("SetFavorite off: %+v, %v", snap, err)
 	}
 }

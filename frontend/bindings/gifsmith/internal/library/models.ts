@@ -9,6 +9,11 @@ export interface Entry {
     "gif": provider$0.Gif;
 
     /**
+     * Query is the search text that found a GIPHY or Clips recent: the item's only name on disk.
+     */
+    "query"?: string;
+
+    /**
      * unix ms: added (Favorites) or last used (Recents)
      */
     "at": number;

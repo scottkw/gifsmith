@@ -11,7 +11,8 @@ import (
 
 // LibraryService is Favorites, Recents and recent searches for the webview. It reads and writes
 // local files only and never makes a provider request, so it works offline and while a provider
-// is rate-limited (D-09). Every call returns the whole fresh Snapshot.
+// is rate-limited (D-09). GIPHY and Clips entries come back as IDs: the panel gets their details
+// through GifService.Details. Every call returns the whole fresh Snapshot.
 type LibraryService struct {
 	Store *library.Store
 }

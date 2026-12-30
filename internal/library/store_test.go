@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -101,7 +102,7 @@ func TestRecentsPersistAcrossStores(t *testing.T) {
 		Items   []Entry `json:"items"`
 	}
 	b, _ := os.ReadFile(path)
-	if err := json.Unmarshal(b, &f); err != nil || f.Version != 1 || len(f.Items) != 1 {
+	if err := json.Unmarshal(b, &f); err != nil || f.Version != 2 || len(f.Items) != 1 {
 		t.Fatalf("recents.json = %s, %v", b, err)
 	}
 	got := (&Store{Dir: s.Dir, Allow: allow}).Snapshot().Recents
@@ -140,8 +141,8 @@ func TestSnapshotListsNeverNil(t *testing.T) {
 }
 
 func TestValidate(t *testing.T) {
-	ok := gifN(provider.GIPHY, "a")
-	ok.PageURL, ok.SourceURL = "https://"+host+"/gifs/a", "https://example.org/x"
+	ok := gifN(provider.Klipy, "a")
+	ok.SourceURL = "https://example.org/x"
 	if err := Validate(ok, allow); err != nil {
 		t.Fatalf("valid gif: %v", err)
 	}
@@ -157,8 +158,8 @@ func TestValidate(t *testing.T) {
 		"preview scheme":   func(g *provider.Gif) { g.PreviewURL = "javascript:alert(1)" },
 		"medium host":      func(g *provider.Gif) { g.MediumURL = "https://evil.test/m.gif" },
 		"gif host":         func(g *provider.Gif) { g.GifURL = "https://evil.test/g.gif" },
-		"page host":        func(g *provider.Gif) { g.PageURL = "https://evil.test/p" },
-		"page on finer":    func(g *provider.Gif) { g.Provider = provider.FinerGifs },
+		"page on klipy":    func(g *provider.Gif) { g.PageURL = "https://" + host + "/p" },
+		"page on finer":    func(g *provider.Gif) { g.Provider, g.PageURL = provider.FinerGifs, "https://"+host+"/p" },
 		"source http":      func(g *provider.Gif) { g.SourceURL = "http://example.org/x" },
 		"too many tags":    func(g *provider.Gif) { g.Tags = make([]string, 51) },
 		"long tag":         func(g *provider.Gif) { g.Tags = []string{strings.Repeat("t", 101)} },
@@ -170,11 +171,22 @@ func TestValidate(t *testing.T) {
 			t.Errorf("%s: err = %v, want ErrInvalid", name, err)
 		}
 	}
+	// GIPHY and Clips: provider and ID are all that is kept, so all that is checked.
+	for _, p := range []provider.ID{provider.GIPHY, provider.Clips} {
+		if err := Validate(provider.Gif{Provider: p, ID: "a"}, allow); err != nil {
+			t.Errorf("%s by ID: %v", p, err)
+		}
+		for _, id := range []string{"", strings.Repeat("a", 201)} {
+			if err := Validate(provider.Gif{Provider: p, ID: id}, allow); !errors.Is(err, ErrInvalid) {
+				t.Errorf("%s id of %d bytes: err = %v, want ErrInvalid", p, len(id), err)
+			}
+		}
+	}
 }
 
 func TestTouchInvalidNoWrite(t *testing.T) {
 	s := newStore(t)
-	g := gifN(provider.GIPHY, "a")
+	g := gifN(provider.Klipy, "a")
 	g.DownloadURL = "https://evil.test/a.gif"
 	if err := s.Touch(g); !errors.Is(err, ErrInvalid) {
 		t.Errorf("err = %v, want ErrInvalid", err)
@@ -244,7 +256,7 @@ func TestSetFavoriteCap(t *testing.T) {
 
 func TestSetFavoriteInvalid(t *testing.T) {
 	s := newStore(t)
-	g := gifN(provider.GIPHY, "a")
+	g := gifN(provider.Klipy, "a")
 	g.PreviewURL = "https://evil.test/p.gif"
 	if err := s.SetFavorite(g, true); !errors.Is(err, ErrInvalid) {
 		t.Errorf("err = %v, want ErrInvalid", err)
@@ -393,8 +405,8 @@ func TestUnreadableFileNeverOverwritten(t *testing.T) {
 func TestUnknownVersionNeverOverwritten(t *testing.T) {
 	s := newStore(t)
 	path := filepath.Join(s.Dir, "favorites.json")
-	v2 := []byte(`{"version":2,"items":[]}`)
-	if err := os.WriteFile(path, v2, 0o600); err != nil {
+	v3 := []byte(`{"version":3,"items":[]}`)
+	if err := os.WriteFile(path, v3, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if fmt.Sprint(s.Snapshot().Unreadable) != "[favorites]" {
@@ -403,7 +415,7 @@ func TestUnknownVersionNeverOverwritten(t *testing.T) {
 	if err := s.SetFavorite(gifN(provider.GIPHY, "a"), true); !errors.Is(err, ErrUnreadable) {
 		t.Errorf("SetFavorite: %v, want ErrUnreadable", err)
 	}
-	if b, _ := os.ReadFile(path); string(b) != string(v2) {
+	if b, _ := os.ReadFile(path); string(b) != string(v3) {
 		t.Errorf("favorites.json = %q, want it untouched", b)
 	}
 }
@@ -411,7 +423,7 @@ func TestUnknownVersionNeverOverwritten(t *testing.T) {
 // An entry that fails validation makes the whole file unreadable; it is never dropped silently.
 func TestInvalidEntryOnDiskIsUnreadable(t *testing.T) {
 	s := newStore(t)
-	g := gifN(provider.GIPHY, "a")
+	g := gifN(provider.Klipy, "a")
 	g.DownloadURL = "https://evil.test/a.gif"
 	b, _ := json.Marshal(listFile{Version: 1, Items: []Entry{{Gif: gifN(provider.GIPHY, "ok"), At: 1}, {Gif: g, At: 2}}})
 	if err := os.WriteFile(filepath.Join(s.Dir, "recents.json"), b, 0o600); err != nil {
@@ -521,5 +533,124 @@ func TestSearchesFileUnreadable(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(path); string(b) != string(bad) {
 		t.Errorf("searches.json changed")
+	}
+}
+
+// found is g as the panel sends it after copying a search result.
+func found(p provider.ID, id, query string) provider.Gif {
+	g := gifN(p, id)
+	g.Query = query
+	return g
+}
+
+func TestRecentQuery(t *testing.T) {
+	s := newStore(t)
+	for _, p := range []provider.ID{provider.GIPHY, provider.Clips} {
+		var at int64
+		for _, c := range []struct{ sent, want string }{
+			{"", ""},
+			{" office ", "office"},
+			{"", "office"},
+			{"cat", "cat"},
+			{"x", "cat"},
+			{strings.Repeat("x", 101), "cat"},
+			{"   ", "cat"},
+		} {
+			if err := s.Touch(found(p, "a", c.sent)); err != nil {
+				t.Fatal(err)
+			}
+			e := s.Snapshot().Recents[0]
+			if e.Query != c.want || e.Gif.Query != "" || e.At <= at {
+				t.Errorf("%s, sent %q: query %q (in the gif %q) at %d, want %q newer than %d", p, c.sent, e.Query, e.Gif.Query, e.At, c.want, at)
+			}
+			at = e.At
+		}
+	}
+}
+
+// Klipy and Finer Gifs entries keep their title instead, and Favorites are never named by a search.
+func TestQueryOnlyOnGiphyRecents(t *testing.T) {
+	s := newStore(t)
+	for _, p := range []provider.ID{provider.Klipy, provider.FinerGifs} {
+		if err := s.Touch(found(p, "a", "office")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, p := range []provider.ID{provider.GIPHY, provider.Clips, provider.Klipy, provider.FinerGifs} {
+		if err := s.SetFavorite(found(p, "a", "office"), true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snap := s.Snapshot()
+	for _, e := range append(snap.Recents, snap.Favorites...) {
+		if e.Query != "" || e.Gif.Query != "" {
+			t.Errorf("%s entry has query %q / %q", e.Gif.Provider, e.Query, e.Gif.Query)
+		}
+	}
+	for _, name := range []string{"favorites.json", "recents.json"} {
+		if b := get(t, s.Dir, name); strings.Contains(b, "office\"") || strings.Contains(b, `"query"`) {
+			t.Errorf("%s holds the search text: %s", name, b)
+		}
+	}
+}
+
+func TestRestoredRecentKeepsQuery(t *testing.T) {
+	s := newStore(t)
+	for _, g := range []provider.Gif{found(provider.GIPHY, "c", ""), found(provider.GIPHY, "b", "office"), found(provider.GIPHY, "a", "")} {
+		if err := s.Touch(g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.RemoveRecent(provider.GIPHY, "b"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Undo(); err != nil {
+		t.Fatal(err)
+	}
+	if r := s.Snapshot().Recents; ids(r) != "a,b,c" || r[1].Query != "office" {
+		t.Errorf("recents %s, query %q; want a,b,c with office", ids(r), r[1].Query)
+	}
+}
+
+// GPHY-04: an entry whose details did not load can still be saved and removed.
+func TestIDOnlyGif(t *testing.T) {
+	s := newStore(t)
+	g := provider.Gif{Provider: provider.GIPHY, ID: "a"}
+	if err := s.SetFavorite(g, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Touch(g); err != nil {
+		t.Fatal(err)
+	}
+	for what, step := range []func() error{
+		func() error { return s.SetFavorite(g, false) },
+		s.Undo,
+		func() error { return s.RemoveRecent(provider.GIPHY, "a") },
+		s.Undo,
+	} {
+		if err := step(); err != nil {
+			t.Fatalf("step %d: %v", what, err)
+		}
+	}
+	if snap := s.Snapshot(); ids(snap.Favorites) != "a" || ids(snap.Recents) != "a" {
+		t.Errorf("favorites %q, recents %q; want a and a", ids(snap.Favorites), ids(snap.Recents))
+	}
+}
+
+func TestSnapshotSameAfterRestart(t *testing.T) {
+	s := newStore(t)
+	for i, p := range []provider.ID{provider.GIPHY, provider.Clips, provider.Klipy, provider.FinerGifs} {
+		g := found(p, fmt.Sprint(i), "office")
+		g.IsClip = p == provider.Clips
+		if err := s.Touch(g); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetFavorite(g, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, after := s.Snapshot(), (&Store{Dir: s.Dir, Allow: allow}).Snapshot()
+	if !reflect.DeepEqual(before, after) {
+		t.Errorf("after a restart:\n got %+v\nwant %+v", after, before)
 	}
 }

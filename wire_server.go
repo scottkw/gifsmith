@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -26,7 +27,8 @@ import (
 
 // wire points every provider at an in-process fixture server on 127.0.0.1 (browser UAT only, never shipped).
 func wire() deps {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	// FAKE_ADDR fixes the fixture's address, so that a seeded file can name its media.
+	ln, err := net.Listen("tcp", cmp.Or(os.Getenv("FAKE_ADDR"), "127.0.0.1:0"))
 	if err != nil {
 		log.Fatal(err)
 	}
