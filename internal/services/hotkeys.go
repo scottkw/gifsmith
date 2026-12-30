@@ -155,11 +155,16 @@ func (h *Hotkeys) Bind(slot, accel string) error {
 	return nil
 }
 
-// Revert puts slot back to old, the value Bindings reported before a Bind the caller could not store.
-func (h *Hotkeys) Revert(slot, old string) error {
+// Revert puts slot back to old and failed, the values State reported before a Bind the caller could
+// not store.
+func (h *Hotkeys) Revert(slot, old, failed string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.rebind(slot, old)
+	if err := h.rebind(slot, old); err != nil {
+		return err
+	}
+	*slotOf(&h.failed, slot) = failed
+	return nil
 }
 
 // rebind moves slot from its current combo to c (canonical, already checked); h.mu is held.

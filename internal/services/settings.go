@@ -597,7 +597,7 @@ func (s *SettingsService) SetHotkey(ctx context.Context, slot, accel string) (Sn
 	s.hkMu.Lock()
 	defer s.hkMu.Unlock()
 	s.Hotkeys.Resume()
-	was := s.Hotkeys.Bindings()
+	was, wasFailed := s.Hotkeys.State()
 	if err := s.Hotkeys.Bind(slot, accel); err != nil {
 		if s.Hotkeys.Bindings() != was { // the old combo did not come back either: the slot is unbound now
 			if slot == "open" && s.OnOpenHotkey != nil {
@@ -638,13 +638,13 @@ func (s *SettingsService) SetHotkey(ctx context.Context, slot, accel string) (Sn
 			return s.snapshotOf(p), nil
 		} // the stored combo registered now (it had failed at launch): update the tray and webviews
 	case errors.As(err, &dup):
-		if err := s.Hotkeys.Revert(slot, *slotOf(&was, slot)); err != nil { // registered = stored again
+		if err := s.Hotkeys.Revert(slot, *slotOf(&was, slot), *slotOf(&wasFailed, slot)); err != nil { // registered = stored again
 			log.Printf("hotkey rollback failed: %s", slot)
 		}
 		return s.snapshotOf(p), dup
 	case err != nil:
 		werr := writeFailed("hotkeys."+slot, err)
-		if err := s.Hotkeys.Revert(slot, *slotOf(&was, slot)); err != nil { // registered = stored again
+		if err := s.Hotkeys.Revert(slot, *slotOf(&was, slot), *slotOf(&wasFailed, slot)); err != nil { // registered = stored again
 			log.Printf("hotkey rollback failed: %s", slot)
 		}
 		return s.snapshotOf(p), werr

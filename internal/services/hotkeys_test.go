@@ -526,6 +526,21 @@ func TestSuspendAndResumeWaitForSetHotkey(t *testing.T) {
 	}
 }
 
+// 04 IN-10: a Bind that the store refuses must not forget that the stored combo never registered.
+func TestSetHotkeyRevertKeepsFailed(t *testing.T) {
+	f := newSettings(t, "")
+	reg := &fakeReg{fail: map[string]bool{DefaultOpenHotkey: true}}
+	f.svc.Hotkeys = &Hotkeys{Reg: reg, Actions: map[string]func(){}, Now: time.Now}
+	f.svc.Hotkeys.Start(f.svc.Store.Get().Hotkeys)
+	reg.fail = nil
+	readOnlyDir(t, f.dir)
+	snap, err := f.svc.SetHotkey(context.Background(), "open", "Cmd+Ctrl+Option+H")
+	wantSettingsErr(t, err, "prefs_write_failed")
+	if snap.Hotkeys.Open != "" || snap.HotkeysFailed.Open != DefaultOpenHotkey {
+		t.Errorf("Open bound %q, failed %q; want unbound and still reported failed", snap.Hotkeys.Open, snap.HotkeysFailed.Open)
+	}
+}
+
 func TestBindClear(t *testing.T) {
 	f := newHotkeys(t, settings.Hotkeys{Recents: "Cmd+Ctrl+Option+R"})
 	if err := f.h.Bind("recents", ""); err != nil {
