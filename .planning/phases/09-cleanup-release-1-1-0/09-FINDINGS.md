@@ -151,3 +151,10 @@ Nothing needs to wait for Phase 6 or 8. Phase 8 adds keys to `onKeydown`, so do 
 
 - **05 IN-03** (05-REVIEW.md): four UAT scripts hardcode 1.0.1 and fail at the 1.1.0 version bump. Fix together with the bump.
 - **08 W1** (08-VERIFICATION.md): Return is ignored while ⌘S waits for a slow menu bar copy, so the menu GIF stays on the clipboard. Known limit; fix only if the user wants it.
+
+## Signing: two Developer ID certificates with one name (found 2026-12-30)
+
+- The login keychain holds two "Developer ID Application: Ken Scott (S2K7P43927)" certificates: `CDFE7587…` (expires 2027-02-01, signed 1.0.1) and `9D5AB1AD…` (issued 2026-12-28, expires 2028-01-27). Signing by name stops with "ambiguous".
+- Works without a file change: `wails3 task <task> SIGN_IDENTITY=CDFE7587937A4EC107396D63FF4E7B63DF6F15F1`. Tested for `darwin:install:dev` (dry run, and a real signature on a scratch copy). Not tested for `darwin:release:build`; `codesign` for the DMG takes the same variable.
+- Both have the same team, and the app's designated requirement names only the team, so Accessibility permission should survive a change of certificate. Not tried.
+- Before 2027-02-01: replace the certificate in the GitHub secrets with the new one (the user's step), or later releases cannot be signed. Which certificate the secrets hold today was not checked.
