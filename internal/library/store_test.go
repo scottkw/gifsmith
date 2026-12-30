@@ -110,6 +110,27 @@ func TestRecentsPersistAcrossStores(t *testing.T) {
 	}
 }
 
+// KLPY-03: the ad mark is saved with the entry; a file written before the field loads unmarked.
+func TestAdMarkPersists(t *testing.T) {
+	s := newStore(t)
+	g := gifN(provider.Klipy, "sponsored")
+	g.Ad = true
+	if err := s.Touch(g); err != nil {
+		t.Fatal(err)
+	}
+	old := `{"version":1,"items":[{"gif":{"provider":"klipy","id":"old","title":"Old","previewUrl":"https://media.test/s.gif","downloadUrl":"https://media.test/h.gif","isClip":false},"at":1}]}`
+	if err := os.WriteFile(filepath.Join(s.Dir, "favorites.json"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snap := (&Store{Dir: s.Dir, Allow: allow}).Snapshot()
+	if len(snap.Recents) != 1 || !snap.Recents[0].Gif.Ad {
+		t.Errorf("recents after reopening = %+v, want the ad mark kept", snap.Recents)
+	}
+	if len(snap.Favorites) != 1 || snap.Favorites[0].Gif.Ad || len(snap.Unreadable) != 0 {
+		t.Errorf("old favorites.json = %+v, unreadable %v; want one item, not an ad", snap.Favorites, snap.Unreadable)
+	}
+}
+
 func TestSnapshotListsNeverNil(t *testing.T) {
 	snap := newStore(t).Snapshot()
 	b, _ := json.Marshal(snap)
