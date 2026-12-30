@@ -1,7 +1,7 @@
 # Phase 6: Drag-Out - Context
 
 **Gathered:** 2026-12-30
-**Status:** Design may start. No drag code before the user records a go (ROADMAP Phase 6 notes).
+**Status:** Go recorded 2026-12-30. Ready to build.
 
 <domain>
 ## Phase Boundary

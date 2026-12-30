@@ -1,6 +1,6 @@
 # Phase 6 drag spike: results
 
-**Status:** finished 2026-12-30. Every step that was run passes on the default settings. The user's go is still to be recorded here.
+**Status:** finished 2026-12-30. Every step that was run passes on the default settings. **Go** recorded by the user on 2026-12-30 ("Go, build it").
 **Settings:** Event `synthesized`, Panel on leaving `order out` (both defaults), macOS 27.3.1, Accessibility off.
 **Log:** `bin/dragspike/spike-20261230-094626.log` (git-ignored)
 
