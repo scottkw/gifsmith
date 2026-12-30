@@ -1,6 +1,6 @@
 # Hands-on checklist for 1.1.0
 
-For the user, on the signed release build, before it is published. About 12 minutes. Results so far are in `../06-drag-out/SESSION-RESULTS.md`; what passed there on the same code is not repeated.
+For the user, on the signed release build, before it is published. About 15 minutes. Results so far are in `../06-drag-out/SESSION-RESULTS.md`; what passed there on the same code is not repeated.
 
 ## A. Update from 1.0.1 (criterion 4)
 
@@ -17,8 +17,11 @@ The user's own Mac already runs the converted library, so this needs a second Ma
    While dragging a wide or tall GIF, its picture at the pointer keeps its shape.
    With a slow connection, let go of a long GIF at once: "Ready. Drag it again.", and the next drag starts at once.
 4. Menu bar > Recents: click a GIPHY row, then ⌘V; the same with a Klipy row. "Copied" shows beside the icon.
+   Open the menu again: the GIF just copied is the first row of its provider.
 5. Without Wi-Fi, click a GIPHY row: the panel opens on Recents with "Can't reach GIPHY. Check your connection."
 6. ⌘Y opens the preview, → steps, Esc closes it. With Reduce Motion on it stands still until ⌘P.
+   With the preview open, click another app, then press the hotkey: the grid shows, not the preview.
+   A Clip in Safari, with test data: steps in `../06-drag-out/SESSION-06-07-08.md`, Part 4. It plays silently by itself.
 7. Type "wa": a past search is offered, Tab runs it.
 8. Settings > General, permission off: **Grant Access…** opens the page that lists Gifsmith.
 9. Settings open, then ⌘H: CPU use of Gifsmith in Activity Monitor falls to about 0.
