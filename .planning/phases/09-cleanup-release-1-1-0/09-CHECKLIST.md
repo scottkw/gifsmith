@@ -1,12 +1,14 @@
 # Hands-on checklist for 1.1.0
 
-For the user, on the signed release build, before it is published. About 15 minutes. Results so far are in `../06-drag-out/SESSION-RESULTS.md`; what passed there on the same code is not repeated.
+**Status:** 1.1.0 was published as latest on 2026-12-30, at the user's word, before any step below was done. The public DMG matches its checksum and is notarized. What fails here goes into 1.1.1.
+
+For the user, on the signed release build. About 15 minutes. Results so far are in `../06-drag-out/SESSION-RESULTS.md`; what passed there on the same code is not repeated.
 
 ## A. Update from 1.0.1 (criterion 4)
 
-The user's own Mac already runs the converted library, so this needs a second Mac or macOS account with 1.0.1 and a few favorites.
+The user's own Mac already runs the converted library, so this needs a second Mac or macOS account with 1.0.1 and a few favorites. The update itself can be tested there: /Applications held 1.0.1 again when 1.1.0 was published. Only the conversion of 1.0.1 data is not repeated by that.
 
-1. After publishing: Gifsmith 1.0.1 offers 1.1.0. **Download and Open…** opens the DMG.
+1. Gifsmith 1.0.1 offers 1.1.0. **Download and Open…** opens the DMG.
 2. Replace the app and start it: keys, settings, favorites and recents are still there.
 
 ## B. The release build (criterion 3)
