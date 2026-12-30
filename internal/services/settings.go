@@ -638,21 +638,28 @@ func (s *SettingsService) SetHotkey(ctx context.Context, slot, accel string) (Sn
 			return s.snapshotOf(p), nil
 		} // the stored combo registered now (it had failed at launch): update the tray and webviews
 	case errors.As(err, &dup):
-		if err := s.Hotkeys.Revert(slot, *slotOf(&was, slot), *slotOf(&wasFailed, slot)); err != nil { // registered = stored again
-			log.Printf("hotkey rollback failed: %s", slot)
-		}
-		return s.snapshotOf(p), dup
+		return s.revertHotkey(ctx, slot, was, wasFailed), dup
 	case err != nil:
 		werr := writeFailed("hotkeys."+slot, err)
-		if err := s.Hotkeys.Revert(slot, *slotOf(&was, slot), *slotOf(&wasFailed, slot)); err != nil { // registered = stored again
-			log.Printf("hotkey rollback failed: %s", slot)
-		}
-		return s.snapshotOf(p), werr
+		return s.revertHotkey(ctx, slot, was, wasFailed), werr
 	}
 	if slot == "open" && s.OnOpenHotkey != nil {
 		s.OnOpenHotkey(c)
 	}
 	return s.changed(), nil
+}
+
+// revertHotkey undoes a Bind the Store refused, so registered = stored again. If macOS refuses that,
+// they differ and the tray and webviews are told.
+func (s *SettingsService) revertHotkey(ctx context.Context, slot string, was, wasFailed settings.Hotkeys) Snapshot {
+	if err := s.Hotkeys.Revert(slot, *slotOf(&was, slot), *slotOf(&wasFailed, slot)); err != nil {
+		log.Printf("hotkey rollback failed: %s", slot)
+		if slot == "open" && s.OnOpenHotkey != nil {
+			s.OnOpenHotkey(s.Hotkeys.Bindings().Open)
+		}
+		return s.changed()
+	}
+	return s.Snapshot(ctx)
 }
 
 // SuspendHotkeys unregisters every Gifsmith hotkey while a recorder is capturing keys.

@@ -541,6 +541,51 @@ func TestSetHotkeyRevertKeepsFailed(t *testing.T) {
 	}
 }
 
+// 04 IN-03: macOS refuses the stored combo during the rollback, so the tray and webviews are told.
+func TestSetHotkeyFailedRollbackIsReported(t *testing.T) {
+	f, reg := settingsWithHotkeys(t)
+	ctx := context.Background()
+	var tray []string
+	f.svc.OnOpenHotkey = func(a string) { tray = append(tray, a) }
+	readOnlyDir(t, f.dir)
+	reg.fail = map[string]bool{DefaultOpenHotkey: true}
+	_, err := f.svc.SetHotkey(ctx, "open", "Cmd+Ctrl+Option+H")
+	wantSettingsErr(t, err, "prefs_write_failed")
+	// The new combo stays live; the stored one is not registered.
+	bound, failed := f.svc.Hotkeys.State()
+	if bound.Open != "Cmd+Ctrl+Option+H" || failed.Open != DefaultOpenHotkey {
+		t.Errorf("Open bound %q, failed %q", bound.Open, failed.Open)
+	}
+	if !reflect.DeepEqual(tray, []string{"Cmd+Ctrl+Option+H"}) || !reflect.DeepEqual(*f.events, []string{"settings:changed"}) {
+		t.Errorf("tray %v, events %v; want both told", tray, *f.events)
+	}
+	// Losing that combo too must go on reporting the stored one, not the one never saved.
+	reg.fail = map[string]bool{"Cmd+Ctrl+Option+H": true, "Cmd+Ctrl+Option+J": true}
+	_, err = f.svc.SetHotkey(ctx, "open", "Cmd+Ctrl+Option+J")
+	wantSettingsErr(t, err, "hotkey_register_failed_lost")
+	if _, failed := f.svc.Hotkeys.State(); failed.Open != DefaultOpenHotkey {
+		t.Errorf("failed Open = %q, want the stored %q", failed.Open, DefaultOpenHotkey)
+	}
+}
+
+// The same when a clear cannot be undone: the slot is unbound and says so.
+func TestSetHotkeyFailedRollbackOfAClear(t *testing.T) {
+	f, reg := settingsWithHotkeys(t)
+	ctx := context.Background()
+	if _, err := f.svc.SetHotkey(ctx, "favorites", "Cmd+Ctrl+Option+F"); err != nil {
+		t.Fatal(err)
+	}
+	*f.events = nil
+	readOnlyDir(t, f.dir)
+	reg.fail = map[string]bool{"Cmd+Ctrl+Option+F": true}
+	_, err := f.svc.SetHotkey(ctx, "favorites", "")
+	wantSettingsErr(t, err, "prefs_write_failed")
+	bound, failed := f.svc.Hotkeys.State()
+	if bound.Favorites != "" || failed.Favorites != "Cmd+Ctrl+Option+F" || len(*f.events) != 1 {
+		t.Errorf("bound %q, failed %q, events %v; want unbound, failed and reported", bound.Favorites, failed.Favorites, *f.events)
+	}
+}
+
 func TestBindClear(t *testing.T) {
 	f := newHotkeys(t, settings.Hotkeys{Recents: "Cmd+Ctrl+Option+R"})
 	if err := f.h.Bind("recents", ""); err != nil {
