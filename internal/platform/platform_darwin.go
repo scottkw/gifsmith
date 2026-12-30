@@ -4,7 +4,7 @@ package platform
 
 /*
 #cgo CFLAGS: -x objective-c -mmacosx-version-min=13.0
-#cgo LDFLAGS: -framework Cocoa -framework Carbon -framework ApplicationServices -framework ServiceManagement
+#cgo LDFLAGS: -framework Cocoa -framework Carbon -framework ApplicationServices -framework ServiceManagement -framework ImageIO
 #include <stdlib.h>
 #include "platform_darwin.h"
 */
@@ -204,8 +204,34 @@ func appearanceCode(mode string) (int, error) {
 	return 0, errUnknownAppearance
 }
 
-func (darwin) Press() int { return 0 }
+func (darwin) Press() int { return int(C.gsPress()) }
 
-func (darwin) EndPress() {}
+func (darwin) EndPress() { C.gsEndPress() }
 
-func (darwin) StartDrag(unsafe.Pointer, string, int, func()) (string, error) { return "", nil }
+func (darwin) StartDrag(nsWindow unsafe.Pointer, path string, press int, started func()) (string, error) {
+	if fi, err := os.Stat(path); err != nil || !fi.Mode().IsRegular() {
+		return "", errors.New("the file to drag is missing")
+	}
+	if nsWindow == nil {
+		return DragHidden, nil
+	}
+	cp := C.CString(path)
+	defer C.free(unsafe.Pointer(cp))
+	var drag unsafe.Pointer
+	end := C.gsDragStart(nsWindow, cp, C.int(press), &drag)
+	if end == C.gsDragRunning {
+		started()
+		end = C.gsDragWait(drag)
+	}
+	switch end {
+	case C.gsDragDropped:
+		return DragDropped, nil
+	case C.gsDragCancelled:
+		return DragCancelled, nil
+	case C.gsDragReleased:
+		return DragReleased, nil
+	case C.gsDragHidden:
+		return DragHidden, nil
+	}
+	return "", errors.New("macOS did not run the drag")
+}

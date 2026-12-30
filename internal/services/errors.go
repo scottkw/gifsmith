@@ -22,6 +22,7 @@ var actionText = map[string]string{
 	"open_failed":       "could not open the page",
 	"copy_failed":       "could not write to the clipboard",
 	"folder_unwritable": "the download folder is not writable",
+	"drag_failed":       "macOS did not start the drag",
 	"nothing_to_show":   "there is no download to show",
 	"crop_failed":       "could not crop this GIF",
 	"crop_too_large":    "the GIF is too large to crop",

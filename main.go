@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"embed"
+	"errors"
 	"log"
 	"net/http"
 	"net/url"
@@ -63,7 +64,9 @@ func main() {
 	// Downloads get their own client: Fetch's 45 s deadline bounds them, and the
 	// API client's 15 s timeout would cut off a multi-MB original on a slow link.
 	stage := &staging.Store{Dir: d.StagingDir, HTTP: &http.Client{}, Allow: d.Allow}
-	actions := &services.ActionService{Platform: plat, Staging: stage}
+	// Dragged files have their own folder: a copy must not sweep them, nor a drag the clipboard's file.
+	drags := &staging.Store{Dir: d.StagingDir + "-drag", HTTP: stage.HTTP, Allow: d.Allow}
+	actions := &services.ActionService{Platform: plat, Staging: stage, DragStaging: drags}
 	// Favorites, Recents and recent searches live next to settings.json; metadata only (D-09).
 	// Changed exists before anything can write: each change to a list tells the menu bar.
 	lib := &library.Store{Dir: d.ConfigDir, Allow: d.Allow, Changed: make(chan struct{}, 1)}
@@ -174,6 +177,7 @@ func main() {
 	sh.OnSettingsInactive = hk.Resume
 	actions.Hide = sh.Hide
 	actions.Previous = sh.Previous
+	actions.StartDrag = sh.Drag
 	panel.HideFunc = sh.Hide
 	panel.OpenSettingsFunc = sh.OpenSettings
 	settingsSvc.ApplyTheme = sh.ApplyTheme
@@ -205,9 +209,9 @@ func main() {
 	// application.New: a second launch exits in there and so never converts.
 	lib.Snapshot()
 
-	// Staging holds only the clipboard's file; nothing from an earlier run is kept (D-17).
-	// ActionService.ServiceShutdown clears it again at quit.
-	if err := stage.Clear(); err != nil {
+	// Staging holds only the clipboard's file, and the drag folder the files dragged in one run;
+	// nothing from an earlier run is kept (D-17). ActionService.ServiceShutdown clears both at quit.
+	if err := errors.Join(stage.Clear(), drags.Clear()); err != nil {
 		log.Printf("staging clear: %v", err)
 	}
 	if err := update.Clean(d.UpdateDir); err != nil { // stale update downloads from an earlier run

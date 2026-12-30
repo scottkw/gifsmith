@@ -366,14 +366,36 @@ func (a *ActionService) RequestAccessibility(ctx context.Context) (bool, error) 
 }
 
 // ServiceShutdown is the Wails service hook run on Quit, ⌘Q and SIGINT/SIGTERM: staging holds only
-// the clipboard's file, and it does not outlive the app (D-17). It runs on the main thread inside
-// Wails cleanup, so no turn and no onMain: an action still running must not block quitting.
+// the clipboard's file and the dragged files, and none outlives the app (D-17). It runs on the main
+// thread inside Wails cleanup, so no turn and no onMain: an action still running must not block quitting.
 func (a *ActionService) ServiceShutdown() error {
-	return a.Staging.Clear()
+	return errors.Join(a.Staging.Clear(), a.DragStaging.Clear())
 }
 
 // Drag drags the GIF's file (a Clip's MP4) into another app and returns how that ended.
-func (a *ActionService) Drag(context.Context, provider.Gif) (string, error) { return "", nil }
+func (a *ActionService) Drag(ctx context.Context, g provider.Gif) (string, error) {
+	press := a.Platform.Press() // before the download: the drag is for the press held now
+	path, err := a.DragStaging.Keep(ctx, g, a.HideFilenames != nil && a.HideFilenames())
+	if err != nil {
+		log.Printf("drag %s: %v", g.Provider, err)
+		return "", stageErr(err)
+	}
+	done, err := a.turn.use(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer done()
+	end, err := a.StartDrag(path, press)
+	if err != nil {
+		log.Printf("drag %s: %v", g.Provider, err)
+		return "", actionErr("drag_failed")
+	}
+	log.Printf("drag %s: %s", g.Provider, end)
+	if end == platform.DragDropped {
+		a.recent(g, "drag")
+	}
+	return end, nil
+}
 
 // DownloadResult names the saved file and its folder for the toast; never a path.
 type DownloadResult struct {

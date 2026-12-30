@@ -4,6 +4,9 @@ package shell
 import (
 	"log"
 	"sync"
+	"sync/atomic"
+	"time"
+	"unsafe"
 
 	"gifsmith/internal/platform"
 
@@ -17,6 +20,9 @@ const (
 	SettingsWidth  = 640
 	SettingsHeight = 520
 )
+
+// lateFocusLoss outlasts the focus loss that ordering the panel out during a drag can report late.
+const lateFocusLoss = 150 * time.Millisecond
 
 type Shell struct {
 	app   *application.App
@@ -42,6 +48,7 @@ type Shell struct {
 	// Toggle/Show/Hide/OpenSettings and guards prev and settingsPlaced.
 	mu             sync.Mutex
 	prev           platform.App // frontmost app when the panel was last shown
+	dragging       atomic.Bool  // set while a drag runs; written with mu held, read by window callbacks without it
 	settingsPlaced bool         // the first Settings show of a launch is centred; later ones keep the user's spot
 
 	// vmu guards the two values below; it is never held across a window call, so window
@@ -76,13 +83,11 @@ func New(app *application.App, plat platform.Platform, trayIcon []byte) *Shell {
 	// not s.Hide: this runs inside a window callback and must not take s.mu.
 	s.panel.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		e.Cancel()
-		s.onMain(func() { s.panel.Hide() })
+		s.hidePanel()
 	})
 
 	// Click-away hides. Not Wails' HideOnFocusLost: that skips onMain's quit check.
-	s.panel.OnWindowEvent(events.Common.WindowLostFocus, func(*application.WindowEvent) {
-		s.onMain(func() { s.panel.Hide() })
-	})
+	s.panel.OnWindowEvent(events.Common.WindowLostFocus, func(*application.WindowEvent) { s.hidePanel() })
 
 	s.settings = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:                "settings",
@@ -332,4 +337,38 @@ func (s *Shell) ApplyTheme(theme string) {
 	}
 	s.onMain(func() { s.panel.SetBackgroundColour(bg) })
 	s.onMain(func() { s.settings.SetBackgroundColour(bg) })
+}
+
+// hidePanel is for window callbacks, so it takes no lock. A drag orders the panel out itself.
+func (s *Shell) hidePanel() {
+	if !s.dragging.Load() {
+		s.onMain(func() { s.panel.Hide() })
+	}
+}
+
+// Drag drags the file at path out of the panel while press is held, and blocks until that is over.
+// The panel stays hidden after an accepted drop and comes back as it was after any other end.
+func (s *Shell) Drag(path string, press int) (string, error) {
+	s.mu.Lock() // a show or hide under way ends first; mu is not held while the drag runs
+	s.dragging.Store(true)
+	s.mu.Unlock()
+	defer s.dragging.Store(false)
+	var win unsafe.Pointer
+	s.onMain(func() { win = s.panel.NativeWindow() })
+	started := false
+	end, err := s.plat.StartDrag(win, path, press, func() {
+		started = true
+		s.app.Event.Emit("drag:started")
+	})
+	switch {
+	case !started: // the panel was not touched
+	case end == platform.DragDropped:
+		s.onMain(func() { s.panel.Hide() })
+	default: // not show(): the page keeps its state, and nothing is reset
+		s.onMain(func() { s.panel.Show() })
+		s.onMain(func() { s.panel.Focus() })
+		s.onMain(func() { s.plat.FocusWebView(s.panel.NativeWindow()) })
+		time.Sleep(lateFocusLoss)
+	}
+	return end, err
 }

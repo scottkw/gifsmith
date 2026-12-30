@@ -15,3 +15,11 @@ int gsActivate(int pid);
 int gsOpenAXSettings(void);
 void gsSetAppearance(int mode);
 char *gsSystemLocale(void);
+
+// Drag-out. gsDragStart and gsDragWait: any thread but the main one.
+// Both answer with these codes; gsDragRunning comes from gsDragStart only.
+enum { gsDragFailed, gsDragRunning, gsDragReleased, gsDragHidden, gsDragCancelled, gsDragDropped };
+int gsPress(void);
+void gsEndPress(void);
+int gsDragStart(void *nsWindow, const char *path, int press, void **drag); // sets *drag only for gsDragRunning
+int gsDragWait(void *drag); // blocks until the drag has ended

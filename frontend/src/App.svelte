@@ -11,6 +11,7 @@
     copyText,
     details as lookupDetails,
     download,
+    dragOut,
     openPage,
     openSettings,
     openSource,
@@ -78,6 +79,7 @@
   const KEY_SAVED_MS = 2000;
   const DOWNLOAD_TOAST_MS = 5000;
   const CROP_BUSY_MS = 300; // a square crop shows its busy state only if it is still running then (D-16)
+  const DRAG_PX = 4; // a press that moves further than this is a drag
   const LIBRARY_SKELETON_MS = 300; // a library read slower than this shows the S2 skeleton
   const FAVORITE_TOAST_MS = 2000;
   // Reduce Motion follows macOS live (WebKit tracks it); no separate toggle (D-12).
@@ -160,6 +162,7 @@
   let announcedUpdate = ''; // the release the T12 toast already announced this launch
   let copying = $state(false); // one Copy/Paste in flight; a second Enter would paste twice
   let overlay = $state(false); // the selected tile's busy overlay; for a crop it waits CROP_BUSY_MS
+  let press: { gif: Gif; i: number; x: number; y: number } | undefined; // a left press on a tile, not yet a drag
   let needsAccessibility = $state(false);
   let downloadFolder = untrack(() => initial.downloadDirName); // the download folder's display name, for F4
   // Paste hides the panel before ⌘V; a copied-only fallback message must survive to the next show.
@@ -1199,6 +1202,36 @@
     }
   }
 
+  // A left press on a tile may become a drag. Control-click is a right click; a placeholder has no file.
+  function arm(e: MouseEvent) {
+    press = undefined; // the page may never have seen the last release: macOS had the mouse
+    const tile = e.button === 0 && !e.ctrlKey && (e.target as Element).closest('.tile');
+    const i = tile ? Number(tile.id.slice('tile-'.length)) : -1;
+    const gif = items[i];
+    if (gif && !placeholders.has(keyOf(gif))) press = { gif, i, x: e.clientX, y: e.clientY };
+  }
+
+  function onMouseMove(e: MouseEvent) {
+    if (!(e.buttons & 1)) press = undefined;
+    else if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > DRAG_PX) dragItem();
+  }
+
+  // Go downloads the file and starts the drag if the same press still holds; the answer comes when it is over.
+  async function dragItem() {
+    const { gif: g, i } = press!;
+    press = undefined;
+    if (copying) return;
+    if (items[i] && keyOf(items[i]) === keyOf(g)) pick(i);
+    const p = active;
+    const searched = libTab ? '' : states[p].itemsQ;
+    try {
+      const end = await dragOut({ ...g, query: searched });
+      if (end === 'dropped' && searched) saveSearch(p, searched).then(() => refreshLibrary(), noop);
+    } catch (err) {
+      actionFailed(err, g, 'download');
+    }
+  }
+
   // Success shows no toast: the browser takes focus and HideOnFocusLost hides the panel.
   async function openItem(g: Gif, call: (g: Gif) => Promise<void>) {
     try {
@@ -1222,12 +1255,15 @@
   }
 </script>
 
+<svelte:window onmousemove={onMouseMove} onmouseup={() => (press = undefined)} />
+
 <!-- Clicks anywhere except a text field keep focus in the search input (the grid never takes focus). -->
 <!-- A mousedown outside the open action menu closes it without running anything. -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <main
   onmousedown={(e) => {
     if (menuOpen && !(e.target as Element).closest('[role=dialog]')) closeMenu();
+    arm(e);
     if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
   }}
   onkeydown={onMainKeydown}

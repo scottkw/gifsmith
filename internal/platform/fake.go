@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"cmp"
 	"strconv"
 	"sync"
 	"unsafe"
@@ -108,8 +109,33 @@ func (f *Fake) SetAppearance(mode string) error {
 	return nil
 }
 
-func (f *Fake) Press() int { return 0 }
+// Press is a status read, so it is not noted in Calls.
+func (f *Fake) Press() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.ButtonUp {
+		return 0
+	}
+	return f.press + 1
+}
 
-func (f *Fake) EndPress() {}
+func (f *Fake) EndPress() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.press++
+}
 
-func (f *Fake) StartDrag(unsafe.Pointer, string, int, func()) (string, error) { return "", nil }
+func (f *Fake) StartDrag(_ unsafe.Pointer, path string, press int, started func()) (string, error) {
+	if f.Press() != press {
+		return DragReleased, nil
+	}
+	f.Note("StartDrag:" + path)
+	if f.DragErr != nil {
+		return "", f.DragErr
+	}
+	started()
+	if f.DuringDrag != nil {
+		f.DuringDrag()
+	}
+	return cmp.Or(f.DragEnd, DragDropped), nil
+}

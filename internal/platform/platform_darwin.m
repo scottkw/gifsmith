@@ -5,6 +5,8 @@
 #import <Carbon/Carbon.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <ServiceManagement/ServiceManagement.h>
+#import <ImageIO/ImageIO.h>
+#include <stdatomic.h>
 #include <string.h>
 #include "platform_darwin.h"
 
@@ -260,4 +262,144 @@ int gsReveal(const char *path) {
         [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[[NSURL fileURLWithPath:p]]];
     }});
     return 1;
+}
+
+// Drag-out. Nothing here posts input: the drag session gets an event object made for it.
+
+static double now(void) { return NSProcessInfo.processInfo.systemUptime; }
+
+static atomic_int presses = 1; // counts left mouse-downs in our windows, so one press is told from the next
+
+// The monitor is installed by the first call: only presses after that one have to differ from its own.
+int gsPress(void) {
+    __block int press = 0;
+    onMain(^{ @autoreleasepool {
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{
+            [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown handler:^NSEvent *(NSEvent *e) {
+                atomic_fetch_add(&presses, 1);
+                return e;
+            }];
+        });
+        if (NSEvent.pressedMouseButtons & 1) press = atomic_load(&presses);
+    }});
+    return press;
+}
+
+void gsEndPress(void) { atomic_fetch_add(&presses, 1); }
+
+@interface GSDragSource : NSObject <NSDraggingSource> {
+@public
+    NSWindow *panel;
+    dispatch_semaphore_t done;
+    // Main thread only, except result, which is read after done is signalled.
+    BOOL began, left, ended;
+    NSDragOperation result;
+}
+@end
+
+@implementation GSDragSource
+// Copy only: a target can neither move nor delete the file. Nothing inside the app takes it.
+- (NSDragOperation)draggingSession:(NSDraggingSession *)s sourceOperationMaskForDraggingContext:(NSDraggingContext)c {
+    return c == NSDraggingContextOutsideApplication ? NSDragOperationCopy : NSDragOperationNone;
+}
+- (BOOL)ignoreModifierKeysForDraggingSession:(NSDraggingSession *)s { return YES; }
+- (void)leaveAt:(NSPoint)p {
+    if (left || ended || NSPointInRect(p, panel.frame)) return;
+    left = YES;
+    [panel orderOut:nil];
+}
+- (void)draggingSession:(NSDraggingSession *)s willBeginAtPoint:(NSPoint)p {
+    began = YES;
+    [self leaveAt:p];
+}
+- (void)draggingSession:(NSDraggingSession *)s movedToPoint:(NSPoint)p { [self leaveAt:p]; }
+- (void)draggingSession:(NSDraggingSession *)s endedAtPoint:(NSPoint)p operation:(NSDragOperation)op {
+    if (ended) return; // given up on already
+    result = op;
+    ended = YES;
+    dispatch_semaphore_signal(done);
+}
+@end
+
+// The first frame of a GIF, still; nil for anything else (the caller takes the file icon).
+static NSImage *firstFrame(NSString *path) {
+    if (![path.pathExtension isEqualToString:@"gif"]) return nil;
+    CGImageSourceRef src = CGImageSourceCreateWithURL((CFURLRef)[NSURL fileURLWithPath:path], NULL);
+    if (src == NULL) return nil;
+    CGImageRef frame = CGImageSourceCreateThumbnailAtIndex(src, 0, (CFDictionaryRef)@{
+        (NSString *)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
+        (NSString *)kCGImageSourceThumbnailMaxPixelSize: @192,
+    });
+    CFRelease(src);
+    if (frame == NULL) return nil;
+    NSImage *image = [[[NSImage alloc] initWithCGImage:frame size:NSZeroSize] autorelease];
+    CGImageRelease(frame);
+    return image;
+}
+
+// Main thread.
+static int startSession(GSDragSource *src, NSString *path, NSImage *image, int press) {
+    NSWindow *w = src->panel;
+    if (!(NSEvent.pressedMouseButtons & 1) || atomic_load(&presses) != press) return gsDragReleased;
+    if (!w.isVisible) return gsDragHidden;
+    if (image == nil) image = [NSWorkspace.sharedWorkspace iconForFile:path];
+    NSSize size = image.size;
+    CGFloat longest = MAX(size.width, size.height);
+    NSView *view = w.contentView;
+    if (longest <= 0 || view == nil) return gsDragFailed;
+    size = NSMakeSize(size.width * 96 / longest, size.height * 96 / longest);
+    NSEvent *event = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDragged
+                                        location:w.mouseLocationOutsideOfEventStream
+                                   modifierFlags:0
+                                       timestamp:now()
+                                    windowNumber:w.windowNumber
+                                         context:nil
+                                     eventNumber:0
+                                      clickCount:1
+                                        pressure:1.0];
+    NSPoint p = [view convertPoint:event.locationInWindow fromView:nil];
+    NSDraggingItem *item = [[[NSDraggingItem alloc] initWithPasteboardWriter:[NSURL fileURLWithPath:path]] autorelease];
+    [item setDraggingFrame:NSMakeRect(p.x - size.width / 2, p.y - size.height / 2, size.width, size.height) contents:image];
+    return [view beginDraggingSessionWithItems:@[item] event:event source:src] ? gsDragRunning : gsDragFailed;
+}
+
+int gsDragStart(void *nsWindow, const char *cpath, int press, void **drag) {
+    __block int code = gsDragFailed;
+    @autoreleasepool {
+        NSString *path = [NSString stringWithUTF8String:cpath];
+        if (path == nil) return gsDragFailed;
+        NSImage *image = firstFrame(path);
+        // The source is never released: AppKit may message it after we gave up on it.
+        GSDragSource *src = [[GSDragSource alloc] init];
+        src->panel = [(NSWindow *)nsWindow retain];
+        src->done = dispatch_semaphore_create(0);
+        onMain(^{ @autoreleasepool {
+            @try {
+                code = startSession(src, path, image, press);
+            } @catch (NSException *e) {
+                src->ended = YES;
+            }
+        }});
+        if (code == gsDragRunning) *drag = src;
+    }
+    return code;
+}
+
+// Gives up on a session that reports no end: 1 s after the button is up if it never began, 10 s
+// after if it did (a slow target or the slide back).
+int gsDragWait(void *drag) {
+    GSDragSource *src = (GSDragSource *)drag;
+    double upSince = 0;
+    while (dispatch_semaphore_wait(src->done, dispatch_time(DISPATCH_TIME_NOW, 250 * NSEC_PER_MSEC)) != 0) {
+        __block BOOL down = NO, began = NO;
+        onMain(^{ down = NSEvent.pressedMouseButtons & 1; began = src->began; });
+        if (down) upSince = 0;
+        else if (upSince == 0) upSince = now();
+        if (upSince == 0 || now() - upSince <= (began ? 10 : 1)) continue;
+        __block BOOL lost = NO;
+        onMain(^{ lost = !src->ended; src->ended = YES; });
+        if (lost) return gsDragFailed;
+    }
+    return src->result == NSDragOperationNone ? gsDragCancelled : gsDragDropped;
 }

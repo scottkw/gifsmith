@@ -1,5 +1,6 @@
 // Package staging downloads the selected GIF (or a Clip's MP4) to the one file the pasteboard points at.
 // There is no media cache: Sweep removes every older staged file after a successful copy.
+// A second Store holds the dragged files (Keep), which stay until the app quits.
 // Save (user downloads) writes into a destination folder instead and never touches Dir.
 package staging
 
@@ -59,16 +60,31 @@ func (s *Store) Fetch(ctx context.Context, g provider.Gif) (string, error) {
 
 // Keep is Fetch for a drag: the file has its download name, and one that is there already is
 // returned without a request.
-func (s *Store) Keep(context.Context, provider.Gif, bool) (string, error) { return "", ErrDownload }
+func (s *Store) Keep(ctx context.Context, g provider.Gif, hide bool) (string, error) {
+	stem, ext := FileStem(g, hide), ".gif"
+	if g.IsClip {
+		ext = ".mp4"
+	}
+	final := filepath.Join(s.dirFor(string(g.Provider)+":"+g.ID), stem+ext)
+	if fi, err := os.Lstat(final); err == nil && fi.Mode().IsRegular() {
+		return final, nil
+	}
+	return s.fetch(ctx, g, stem, s.limit())
+}
 
 // FetchMax is Fetch with a byte cap of maxBytes: a larger download is ErrTooLarge and leaves nothing.
 func (s *Store) FetchMax(ctx context.Context, g provider.Gif, maxBytes int64) (string, error) {
+	return s.fetch(ctx, g, slug(g.Title), maxBytes)
+}
+
+// fetch stages g as <stem>.gif (.mp4 for a Clip).
+func (s *Store) fetch(ctx context.Context, g provider.Gif, stem string, maxBytes int64) (string, error) {
 	body, ext, done, err := s.media(ctx, g, maxBytes)
 	if err != nil {
 		return "", err
 	}
 	defer done()
-	return s.put(string(g.Provider)+":"+g.ID, slug(g.Title)+ext, func(f *os.File) error { return spool(f, body, maxBytes) })
+	return s.put(string(g.Provider)+":"+g.ID, stem+ext, func(f *os.File) error { return spool(f, body, maxBytes) })
 }
 
 // WriteDerived stages b, a file made from g, as <Dir>/<sha1(provider:id:variant)[:16]>/<slug>-<variant>.gif.
@@ -82,11 +98,16 @@ func (s *Store) WriteDerived(g provider.Gif, variant string, b []byte) (string, 
 	})
 }
 
-// put writes name inside the hash directory of key through a .part file and a rename, so the
-// pasteboard never points at a partial file.
-func (s *Store) put(key, name string, fill func(*os.File) error) (string, error) {
+// dirFor is the hash directory of key.
+func (s *Store) dirFor(key string) string {
 	sum := sha1.Sum([]byte(key))
-	dir := filepath.Join(s.Dir, hex.EncodeToString(sum[:])[:16])
+	return filepath.Join(s.Dir, hex.EncodeToString(sum[:])[:16])
+}
+
+// put writes name inside the hash directory of key through a .part file and a rename, so neither
+// the pasteboard nor a drag ever points at a partial file.
+func (s *Store) put(key, name string, fill func(*os.File) error) (string, error) {
+	dir := s.dirFor(key)
 	final := filepath.Join(dir, name)
 	if rel, err := filepath.Rel(s.Dir, final); err != nil || strings.HasPrefix(rel, "..") {
 		return "", ErrNotAllowed

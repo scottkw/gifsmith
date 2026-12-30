@@ -46,6 +46,13 @@ export function Download(g: provider$0.Gif): $CancellablePromise<$models.Downloa
 }
 
 /**
+ * Drag drags the GIF's file (a Clip's MP4) into another app and returns how that ended.
+ */
+export function Drag(g: provider$0.Gif): $CancellablePromise<string> {
+    return $Call.ByID(4213345254, g);
+}
+
+/**
  * OpenPage opens the item's GIPHY page in the default browser (platform.Fake in the UAT build).
  */
 export function OpenPage(g: provider$0.Gif): $CancellablePromise<void> {

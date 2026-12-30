@@ -142,6 +142,9 @@ export const copySquare = (g: Gif) => ActionService.CopySquare(g);
 export const pasteSquare = (g: Gif) => ActionService.PasteSquare(g);
 // Saves into the download folder Go chooses; the result is the file and folder names, never a path.
 export const download = (g: Gif) => ActionService.Download(g);
+// Drags the GIF's file into another app; answers when the drag is over: dropped | cancelled | released |
+// hidden. The event drag:started says that the drag image is there.
+export const dragOut = (g: Gif) => ActionService.Drag(g);
 // Reveals the file Go saved last; no path crosses from the webview.
 export const showDownload = () => ActionService.ShowDownload();
 export const requestAccessibility = () => ActionService.RequestAccessibility();
