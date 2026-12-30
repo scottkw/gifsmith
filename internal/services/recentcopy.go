@@ -31,7 +31,8 @@ type RecentCopier struct {
 	Details  func(ctx context.Context, p string, ids []string) (search.Found, error)
 	Actions  *ActionService
 	Status   func(text string, clearAfter time.Duration) // the text beside the menu bar icon
-	Fail     func(RecentCopyError)
+	Show     func(tab string)                            // the panel, on the library tab the report goes to
+	Fail     func(RecentCopyError)                       // told after Show
 }
 
 // Copy puts the recent with this key ("provider:id") on the clipboard, unless a later click or a
@@ -73,6 +74,7 @@ func (c *RecentCopier) Copy(ctx context.Context, key string) {
 	})
 	if failed != nil {
 		log.Printf("menu copy %s: %s", failed.Provider, failed.Kind) // never the title, search, ID or URL
+		c.Show("recents")
 		c.Fail(*failed)
 	}
 }

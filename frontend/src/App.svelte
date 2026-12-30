@@ -448,7 +448,8 @@
       if (!keepStatus && !toastAction) setStatus('');
       keepStatus = false;
       needsAccessibility = false;
-      if (libTab) reshow();
+      // Not for a library tab the next event leaves: its expired lookups would cost requests.
+      if (libTab && (!e.data || e.data === libTab)) reshow();
       refreshLibrary(); // a copy or paste while hidden may have changed Recents
       // Registering the hotkey at launch emits no settings:changed, so the first snapshot can be too old.
       const seen = settingsEvents;

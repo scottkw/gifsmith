@@ -14,6 +14,8 @@ page.on("pageerror", (e) => errors.push(String(e)));
 // $Call.ByID numbers from frontend/bindings.
 const DETAILS = 1694078136;
 const COPY = 1012912345;
+const SEARCH = 3209641698;
+const TRENDING = 1523759459;
 const SERVICES = "/bindings/gifsmith/internal/services/index.ts";
 
 await page.setViewportSize({ width: 720, height: 480 });
@@ -22,11 +24,12 @@ await page.locator("section.content[aria-busy=false]").waitFor({ timeout: 10000 
 await page.evaluate(`(() => {
   const real = window.fetch.bind(window);
   const clock = Date.now;
-  const uat = (window.uat = { skew: 0, hold: false, held: [], asked: [], copied: [] });
+  const uat = (window.uat = { skew: 0, hold: false, held: [], asked: [], copied: [], pages: 0 });
   Date.now = () => clock() + uat.skew;
   window.fetch = async (url, init) => {
     const call = String(url).includes("/wails/runtime") ? JSON.parse(init.body).args : null;
     if (call?.methodID === ${COPY}) uat.copied.push(call.args[0].id);
+    if (call?.methodID === ${SEARCH} || call?.methodID === ${TRENDING}) uat.pages++;
     if (call?.methodID === ${DETAILS}) {
       uat.asked.push(call.args);
       if (uat.hold) await new Promise((r) => uat.held.push(r));
@@ -46,10 +49,11 @@ const says = (want, what) =>
     .catch(async () => fail(`${what}: footer "${await text()}", want "${want}"`));
 const tile0 = () => page.locator("#tile-0[aria-selected=true] img").waitFor({ timeout: 10000 });
 const bound = (js) => page.evaluate(`import(${JSON.stringify(SERVICES)}).then(async (m) => { ${js} })`);
-// What Go does when a menu copy fails: it shows the panel, then sends the reason.
+// What Go does when a menu copy fails: it shows the panel, naming the tab it goes to, then sends the reason.
+const show = () => page.evaluate(() => window._wails.dispatchWailsEvent({ name: "panel:show", data: "recents" }));
 const menuFail = (data) =>
   page.evaluate((d) => {
-    window._wails.dispatchWailsEvent({ name: "panel:show", data: null });
+    window._wails.dispatchWailsEvent({ name: "panel:show", data: "recents" });
     window._wails.dispatchWailsEvent({ name: "panel:copy-error", data: d });
   }, data);
 const selectedLabel = () => page.evaluate("document.querySelector('.tile[aria-selected=true]')?.getAttribute('aria-label') ?? ''");
@@ -237,6 +241,39 @@ for (const [name, tile, provider, id, messages] of entries) {
 }
 if (cut.length) fail("cut off:\n" + [...new Set(cut)].join("\n"));
 await saveScreenshot(await page.screenshot(), "gifsmith-23-menu-error.png");
+
+// 8. A failure spends no request on a tab nobody sees (WR-02). Both tabs' answers are over 10 minutes
+// old; Go's first event names Recents, so neither is asked for again, however long the second takes.
+await page.evaluate("window.uat.skew = 0");
+const later = () => page.evaluate("window.uat.skew += 11 * 60000; window.uat.asked.length = 0; window.uat.pages = 0");
+const failure = { provider: "clips", id: "clip-1", kind: "download_failed" };
+const sendFailure = (data) => page.evaluate((d) => window._wails.dispatchWailsEvent({ name: "panel:copy-error", data: d }), data);
+await page.keyboard.press("Meta+1");
+await placeholder("Search GIPHY");
+await page.locator("header .busy").waitFor({ state: "detached", timeout: 10000 });
+await tile0();
+await later();
+await show();
+await page.waitForTimeout(500);
+await sendFailure(failure);
+await page.waitForTimeout(500);
+eq(await page.evaluate("window.uat.pages"), 0, "Search and Trending calls for a failed menu copy, panel on an old GIPHY tab");
+
+await page.keyboard.press("Meta+5");
+await placeholder("Search Favorites");
+await bound(`const g = (await m.GifService.Details("giphy", ["giphy-30"])).items[0]; await m.LibraryService.SetFavorite(g, true);`);
+await show(); // reads the lists again: the favorite is there
+await page.keyboard.press("Meta+5");
+await show();
+await page.locator("#tile-0 img").waitFor({ timeout: 8000 });
+await later();
+await show();
+await page.waitForTimeout(500); // the library read lands before the failure, as it may in the app
+eq(await page.evaluate("window.uat.asked.flatMap((a) => a[1]).includes('giphy-30')"), false, "Details calls for Favorites, which the failure leaves");
+await sendFailure(failure);
+await placeholder("Search Recents");
+await page.waitForTimeout(500);
+eq(await page.evaluate("window.uat.asked.flatMap((a) => a[1]).includes('giphy-30')"), false, "Details calls for Favorites after the failure");
 
 if (errors.length) fail("page error: " + errors[0]);
 console.log("UAT OK");

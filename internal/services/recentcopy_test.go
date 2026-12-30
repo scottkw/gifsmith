@@ -81,6 +81,7 @@ type menuRig struct {
 	mu     sync.Mutex
 	texts  []string
 	fails  []RecentCopyError
+	shown  []string   // the tab each failure showed the panel on
 	asked  [][]string // the ids of each lookup
 	lookup func(context.Context, string, []string) (search.Found, error)
 	app    context.Context // main.go gives every click app.Context()
@@ -131,6 +132,11 @@ func newMenuRig(t *testing.T) *menuRig {
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			r.texts = append(r.texts, text+"|"+d.String())
+		},
+		Show: func(tab string) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.shown = append(r.shown, tab)
 		},
 		Fail: func(e RecentCopyError) {
 			r.mu.Lock()
@@ -367,6 +373,10 @@ func TestRecentCopyFailures(t *testing.T) {
 			p, id, _ := strings.Cut(tc.key, ":")
 			tc.want.Provider, tc.want.ID = provider.ID(p), id
 			r.shows([]string{copying, cleared}, tc.want)
+			// WR-02: the panel is shown naming the tab the report goes to, so nothing is fetched behind it.
+			if !slices.Equal(r.shown, []string{"recents"}) {
+				t.Errorf("panel shown on %q, want recents", r.shown)
+			}
 			if tc.want.Kind != "copy_failed" && r.writes() != nil {
 				t.Errorf("clipboard writes = %q, want none", r.writes())
 			}

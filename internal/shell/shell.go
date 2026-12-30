@@ -162,6 +162,13 @@ func (s *Shell) Show() {
 	s.show("")
 }
 
+// ShowOn shows the panel for a caller whose next event switches to the library tab.
+func (s *Shell) ShowOn(tab string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.show(tab)
+}
+
 // show shows the panel. tab names the library tab the caller opens next ("" = none), so the page
 // fetches nothing for the provider tab it is about to leave.
 func (s *Shell) show(tab string) {
