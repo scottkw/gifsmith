@@ -519,6 +519,11 @@ func (s *SettingsService) SetLaunchAtLogin(ctx context.Context, on bool) (Snapsh
 			return s.Snapshot(ctx), errNotInApplications
 		}
 	}
+	// A no-op write first: with settings.json unreadable the login item is not touched, and a file
+	// repaired since launch is picked up here.
+	if _, err := s.Store.Update(func(*settings.Prefs) error { return errUnchanged }); !errors.Is(err, errUnchanged) {
+		return s.Snapshot(ctx), writeFailed("launchAtLogin", err)
+	}
 	op, apply, undo := "disable", s.Autostart.Disable, s.Autostart.Enable
 	if on {
 		op, apply, undo = "enable", s.Autostart.Enable, s.Autostart.Disable
@@ -546,7 +551,9 @@ func (s *SettingsService) SetLaunchAtLogin(ctx context.Context, on bool) (Snapsh
 	if err != nil {
 		werr := writeFailed("launchAtLogin", err)
 		// Put the login item back, so a reported failure means nothing changed (as SetHotkey).
-		if wasErr != nil || was != on {
+		if wasErr != nil {
+			log.Printf("autostart: not rolled back, the earlier state is unknown")
+		} else if was != on {
 			if err := undo(); err != nil {
 				log.Printf("autostart: rollback after the failed write failed")
 			}
