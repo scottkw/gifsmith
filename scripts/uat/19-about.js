@@ -53,12 +53,11 @@ const scroll = await B.evaluate(() => {
   const lastLine = [...pane.querySelectorAll("p")].pop();
   return {
     overflowY: getComputedStyle(pane).overflowY,
-    fits: pane.scrollHeight >= pane.clientHeight,
     reachable: lastLine.getBoundingClientRect().bottom <= pane.getBoundingClientRect().bottom + 1,
     last: lastLine.textContent.trim(),
   };
 });
-if (scroll.overflowY !== "auto" || !scroll.fits || !scroll.reachable) fail("pane scroll " + JSON.stringify(scroll));
+if (scroll.overflowY !== "auto" || !scroll.reachable) fail("pane scroll " + JSON.stringify(scroll));
 if (scroll.last !== "© 2026 Ken Scott. MIT License.") fail("last line " + scroll.last);
 
 await B.getByRole("tab", { name: "General" }).click();

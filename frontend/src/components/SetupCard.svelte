@@ -64,8 +64,8 @@
       message = keyMessage(providerError(err), label, Date.now());
       verifying = false;
       await tick();
-      field.focus();
-      field.select();
+      field?.focus();
+      field?.select();
     }
   }
 
