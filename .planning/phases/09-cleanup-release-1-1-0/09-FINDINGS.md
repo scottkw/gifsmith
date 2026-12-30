@@ -146,3 +146,7 @@ Nothing needs to wait for Phase 6 or 8. Phase 8 adds keys to `onKeydown`, so do 
 3. **03 IN-07** says "if it matters". Real IDs are far under 200 bytes. Accept it, or take the small fix (the default here, to match FIXS-05's terms).
 4. **Defaults taken unless the user objects**: 04 IN-B02 hides the stale tray item but keeps "current" for a non-installable release; 04 IN-04 closes with a log line, not live re-apply.
 5. **Native check to add to the Phase 9 checklist**: after ⌘H with Settings open, the pollers stop (04 IN-06).
+
+## Added after triage
+
+- **05 IN-03** (05-REVIEW.md): four UAT scripts hardcode 1.0.1 and fail at the 1.1.0 version bump. Fix together with the bump.
