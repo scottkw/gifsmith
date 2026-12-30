@@ -260,21 +260,25 @@
 
   // Choosing Clips while its result is unknown re-probes once (S2 skeleton meanwhile);
   // a repeat failure shows that error for "GIPHY Clips". Enabled loads via refreshProviders.
-  let rechecking = false;
+  // 02 IN-04: a saved key replaces the result set (seq), so an older call's answer is for the old key:
+  // it is dropped and does not hold up the new key's re-check.
+  let rechecking = -1; // the seq of the re-check in flight
   async function recheckClips() {
-    if (rechecking) return;
-    rechecking = true;
     const s = states.clips;
+    const mine = s.seq;
+    if (rechecking === mine) return;
+    rechecking = mine;
     s.status = 'idle';
     s.err = null;
     try {
       if ((await checkClips()) === 'enabled') await refreshProviders();
     } catch (e) {
+      if (mine !== s.seq) return;
       s.status = 'error';
       s.err = providerError(e) ?? { kind: 'http', provider: 'clips' };
       now = s.errAt = Date.now();
     } finally {
-      rechecking = false;
+      if (rechecking === mine) rechecking = -1;
     }
   }
 
@@ -362,12 +366,13 @@
   // did not start a probe; refreshProviders shows Clips when the probe lands.
   async function bootClips() {
     const s = states.clips;
+    const mine = s.seq;
     s.status = 'idle';
     s.err = null;
     try {
       await trending('giphy', '');
     } catch (e) {
-      if (active !== 'clips' || clipsEnabled) return;
+      if (mine !== s.seq || active !== 'clips' || clipsEnabled) return;
       // No probe will run: show GIPHY's error here (a rejected key gets the Go to GIPHY message).
       s.status = 'error';
       s.err = providerError(e) ?? { kind: 'http', provider: 'giphy' };
