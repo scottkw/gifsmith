@@ -365,3 +365,14 @@ test('nothing is held back once loaded, or for a provider that needs no lookup',
 test('the used-up Clips check', () => {
   assert.equal(clipsSpentText, 'Reopen Gifsmith to check Clips again.');
 });
+
+test('a drag macOS did not start says so, whatever the wording (06-UI-SPEC section 2)', () => {
+  const g = { provider: 'giphy' } as Parameters<typeof actionErrorText>[1];
+  const clip = { provider: 'clips', isClip: true } as Parameters<typeof actionErrorText>[1];
+  const want = "Couldn't start the drag. Try again.";
+  for (const item of [g, clip]) {
+    assert.equal(actionErrorText('drag_failed', item, 'download'), want);
+    assert.equal(actionErrorText('drag_failed', item), want);
+    assert.equal(actionErrorText('drag_failed', item, 'text'), want);
+  }
+});
