@@ -368,6 +368,7 @@ Every message shows whole. Widths are AppKit measurements at the 12px system fon
 | Not real media (GIF) | `Not a GIF, nothing saved. Try another.` | 213px |
 | Not real media (Clip) | `Not an MP4, nothing saved. Try another.` | 227px |
 | Stored entry invalid | `GIF details incomplete. Pick another.` | 206px |
+| Entry left Recents before the copy | `No longer in Recents. Pick another.` Nothing is selected; an arrow key starts at the first entry | not measured |
 | Another copy is running | `Another copy is still running. Try again.` (the panel ignores this case silently, the menu must not) | 220px |
 
 GIPHY and Clips only, when the details lookup fails (Phase 7). These are 07-UI-SPEC's sentences word for word, so the footer reads the same after the status clears; if 07 changes one, this follows.
