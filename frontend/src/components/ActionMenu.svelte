@@ -89,7 +89,9 @@
       aria-activedescendant={shown[hi] ? `action-${shown[hi].id}` : undefined}
     />
   </div>
-  <div class="list" id="action-list" role="listbox" aria-label="Actions">
+  <!-- The list notes the pointer too, so resting on a separator still counts as where it was. -->
+  <!-- svelte-ignore a11y_interactive_supports_focus -->
+  <div class="list" id="action-list" role="listbox" aria-label="Actions" onmousemove={(e) => (at = `${e.screenX},${e.screenY}`)}>
     {#each shown as r, i (r.id)}
       {#if !filtering && i > 0 && r.group !== shown[i - 1].group}
         <div class="sep" aria-hidden="true"></div>

@@ -116,6 +116,11 @@ for (const what of ["first", "second"]) {
   await options.nth(1).evaluate((el) => el.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, screenX: 300, screenY: 200 })));
   if ((await highlighted()) !== labels[7]) fail(`${what} mouse move at the same place took the highlight to ${await highlighted()}`);
 }
+// The same when the pointer came to rest on a separator between the rows.
+const moveTo = (el) => el.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, screenX: 300, screenY: 230 }));
+await page.locator("#action-list .sep").first().evaluate(moveTo);
+await options.nth(2).evaluate(moveTo);
+if ((await highlighted()) !== labels[7]) fail(`a pointer resting on a separator took the highlight to ${await highlighted()}`);
 await filter.press("Escape");
 await closed();
 
