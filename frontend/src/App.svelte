@@ -189,6 +189,7 @@
   const primary = $derived(actionFor(prefs.primaryAction as ActionId, 'copy', items[selected]));
   const secondary = $derived(actionFor(prefs.secondaryAction as ActionId, 'paste', items[selected]));
   const libName = $derived(libTab ? libraryTab(libTab).label : '');
+  let previewLayer = $state<Preview>(); // for ⌘P
   const shown = $derived(view ? items[selected] : undefined); // the item of the open layer, either one
   const detail = $derived(view === 'details' ? shown : undefined);
   const previewing = $derived(view === 'preview' && !!shown);
@@ -724,6 +725,9 @@
       case 'preview':
         runAction(a);
         return;
+      case 'play':
+        if (!e.repeat) previewLayer?.togglePlay(); // no preview: captured and ignored
+        return;
       case 'remove':
         runAction('removeRecent'); // on the Favorites tab this unfavorites
         return;
@@ -1160,6 +1164,7 @@
               favorites={favKeys}
               badges={libTab !== 'favorites'}
               reduced={reducedMotion}
+              covered={previewing}
               onselect={select}
               onmenu={contextMenu}
               oncopy={(i) => {
@@ -1228,6 +1233,7 @@
             {overlay}
             favorites={favKeys}
             reduced={reducedMotion}
+            covered={previewing}
             paging={cur.paging}
             pagingNote={pageView?.note}
             pagingRetry={pageView?.state?.tryAgain ?? true}
@@ -1266,6 +1272,8 @@
 
   {#if previewing}
     <Preview
+      bind:this={previewLayer}
+      reduced={reducedMotion}
       gif={items[selected]}
       favorite={libTab !== 'favorites' && favKeys.has(keyOf(items[selected]))}
       {overlay}
