@@ -429,11 +429,11 @@ Set `KlipyFileActionsCleared = true` in scratch (the frontend reads the same fla
 | A5 | Hidden tray items do not fire key equivalents; `SetHidden` updates the live 3.2.0 status menu | Two Open items or none; native check |
 | A6 | TCC and login item grants survive the upgrade | User re-grants once |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **Listener beyond the locked Go fix.** It is required for two of three orderings. Recommendation: include both and note it in the plan.
-2. **The native requires-approval call.** It adds one method to `platform.Platform` beyond UI-SPEC's rule. Recommendation: include it; without it the documented macOS error path shows the generic message.
-3. **`ApplyStartup` against a user who switched the item off.** Observe at the native check; change nothing now.
+1. **Listener beyond the locked Go fix.** It is required for two of three orderings. Recommendation: include both and note it in the plan. **RESOLVED:** both, per the CONTEXT [Search error] amendment; 05-02 Task 1.
+2. **The native requires-approval call.** It adds one method to `platform.Platform` beyond UI-SPEC's rule. Recommendation: include it; without it the documented macOS error path shows the generic message. **RESOLVED:** included, per the CONTEXT [Login item] amendment; 05-03 Task 1.
+3. **`ApplyStartup` against a user who switched the item off.** Observe at the native check; change nothing now. **RESOLVED:** observed in 05-07 Task 2, steps 16 to 20.
 
 ## Environment Availability
 
