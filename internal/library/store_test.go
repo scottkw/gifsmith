@@ -654,3 +654,64 @@ func TestSnapshotSameAfterRestart(t *testing.T) {
 		t.Errorf("after a restart:\n got %+v\nwant %+v", after, before)
 	}
 }
+
+// The menu bar reads Recents again after a signal: every change leaves one, and none waits for a reader.
+func TestChangedSignal(t *testing.T) {
+	s := newStore(t)
+	s.Changed = make(chan struct{}, 1)
+	signalled := func() bool {
+		select {
+		case <-s.Changed:
+			return true
+		default:
+			return false
+		}
+	}
+	g := gifN(provider.GIPHY, "a")
+	for _, step := range []struct {
+		name   string
+		change func() error
+	}{
+		{"Touch", func() error { return s.Touch(g) }},
+		{"RemoveRecent", func() error { return s.RemoveRecent(g.Provider, g.ID) }},
+		{"Undo of a removal", s.Undo},
+		{"ClearRecents", s.ClearRecents},
+		{"Undo of a clear", s.Undo},
+	} {
+		if err := step.change(); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if !signalled() {
+			t.Errorf("%s left no signal", step.name)
+		}
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := range 10 {
+			if err := s.Touch(gifN(provider.Klipy, fmt.Sprint(i))); err != nil {
+				t.Error(err)
+			}
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("a change waited for a reader of Changed")
+	}
+	if !signalled() || signalled() {
+		t.Error("ten unread changes did not leave exactly one signal")
+	}
+
+	if err := os.Chmod(s.Dir, 0o500); err != nil { // the write fails
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(s.Dir, 0o700) })
+	if err := s.Touch(g); err == nil {
+		t.Fatal("Touch wrote into a read-only folder")
+	}
+	if signalled() {
+		t.Error("a failed write left a signal")
+	}
+}

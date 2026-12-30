@@ -82,6 +82,8 @@ type Store struct {
 	Dir   string
 	Allow func(provider.ID, *url.URL) bool // the staging media allowlist
 	Now   func() time.Time                 // nil means time.Now
+	// Changed gets a signal after a change to a list; make it with room for one. Nil is fine.
+	Changed chan struct{}
 
 	mu       sync.Mutex
 	fav, rec list
@@ -256,6 +258,10 @@ func (s *Store) write(l *list, items []Entry) error {
 		return err
 	}
 	l.items = items
+	select {
+	case s.Changed <- struct{}{}:
+	default: // a signal is already waiting, or nobody listens: never wait here, the lock is held
+	}
 	return nil
 }
 
