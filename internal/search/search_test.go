@@ -388,7 +388,7 @@ func TestInvalidateDropsInFlightResult(t *testing.T) {
 		"success": {page: page("old")},
 	} {
 		t.Run(name, func(t *testing.T) {
-			g := &gatedProv{started: make(chan struct{}), release: make(chan struct{}), page: tc.page, err: tc.err}
+			g := &gatedProv{started: make(chan struct{}, 1), release: make(chan struct{}), page: tc.page, err: tc.err}
 			s := New(map[provider.ID]provider.Provider{provider.Klipy: g}, nil)
 			done := make(chan struct{})
 			go func() {
@@ -413,7 +413,7 @@ func TestInvalidateDropsInFlightResult(t *testing.T) {
 
 // GIPHY keeps no pages, but its old key's late 429 must not block the new key either.
 func TestInvalidateDropsOldGiphyKey429(t *testing.T) {
-	g := &gatedProv{started: make(chan struct{}), release: make(chan struct{}), err: &provider.Error{Kind: provider.RateLimited, Provider: provider.GIPHY, RetryAfterSec: 600}}
+	g := &gatedProv{started: make(chan struct{}, 1), release: make(chan struct{}), err: &provider.Error{Kind: provider.RateLimited, Provider: provider.GIPHY, RetryAfterSec: 600}}
 	s := New(map[provider.ID]provider.Provider{provider.GIPHY: g}, nil)
 	done := make(chan struct{})
 	go func() { _, _ = s.Trending(ctx, provider.GIPHY, ""); close(done) }()
@@ -475,7 +475,7 @@ func TestFlushKeepsOtherProviders(t *testing.T) {
 
 // A 429 that lands after a Flush still blocks the budget: only a key change voids it.
 func TestFlushInFlight429StillBlocks(t *testing.T) {
-	g := &gatedProv{started: make(chan struct{}), release: make(chan struct{}), err: &provider.Error{Kind: provider.RateLimited, Provider: provider.GIPHY}}
+	g := &gatedProv{started: make(chan struct{}, 1), release: make(chan struct{}), err: &provider.Error{Kind: provider.RateLimited, Provider: provider.GIPHY}}
 	s := New(map[provider.ID]provider.Provider{provider.GIPHY: g}, nil)
 	done := make(chan struct{})
 	go func() { _, _ = s.Trending(ctx, provider.GIPHY, ""); close(done) }()
