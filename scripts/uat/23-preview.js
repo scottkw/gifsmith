@@ -329,7 +329,7 @@ const edit = async (what, act, want) => {
   await input.press("End");
   await open();
   await act();
-  await shut(what);
+  await closed(what + " (at once, not when the search lands)");
   same(await input.inputValue(), want, what + ": the text");
 };
 await edit("a letter", () => input.press("x"), "catsx");
