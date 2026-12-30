@@ -404,6 +404,7 @@ await page.locator("#tile-3").click();
 eq(await selected(), "tile-3", "a click after a drop");
 
 // --- a drop on a trending list saves no past search ---
+await input.fill(""); // before the switch: the box's text would search GIPHY
 await tab(1, "Search GIPHY");
 await tile(0);
 await forget();

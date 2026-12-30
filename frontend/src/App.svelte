@@ -1317,10 +1317,14 @@
   }
 </script>
 
+<!-- A context menu, a blur or a scroll (it does not bubble) ends a press that is not a drag yet. -->
 <!-- While the drag image is out no key reaches anything, an open menu included. -->
 <svelte:window
   onmousemove={onMouseMove}
   onmouseup={(e) => e.buttons & 1 || letGo()}
+  oncontextmenu={() => (press = undefined)}
+  onblur={() => (press = undefined)}
+  onscrollcapture={() => (press = undefined)}
   onkeydowncapture={(e) => {
     if (!drag?.out) return;
     e.preventDefault();

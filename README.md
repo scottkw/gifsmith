@@ -47,6 +47,7 @@ The Finer Gifs Club needs no key.
 | **↵** | Copy the selected GIF |
 | **⌘↵** | Paste the selected GIF into the app you were using |
 | **Arrow keys** | Move through the grid |
+| **Drag a GIF** | Drop the file into another app |
 | **⌘Y** | Preview the selected GIF large; **⌘Y** or **Esc** closes it |
 | **⌘P** | Play or stop the preview when Reduce Motion is on |
 | **Tab** | While typing: run the first suggested past search |
