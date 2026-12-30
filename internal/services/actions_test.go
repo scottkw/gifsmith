@@ -642,7 +642,6 @@ func klipyService(t *testing.T, f *platform.Fake) (*ActionService, fixture, *tim
 	s.After = tm.after
 	base, _, _ := strings.Cut(fx.gif.DownloadURL, "/media/")
 	k := provider.Gif{Provider: provider.Klipy, ID: "8041071659142945", Title: "Klipy moment 1", DownloadURL: base + "/media/klipy-1-hd.gif"}
-	s.KlipyFileActions = true // the cleared build: these tests cover the D-19 grace delete
 	return s, fx, tm, k
 }
 
@@ -1331,9 +1330,8 @@ func TestDownloadDeletedFolder(t *testing.T) {
 	}
 }
 
-// RELS-04: until KlipyFileActionsCleared, every Klipy file action is refused before any staging,
-// HTTP or pasteboard call; text actions still work.
-func TestGatedKlipyFileActions(t *testing.T) {
+// KLPY-01: every file action works on a Klipy item, as on GIPHY.
+func TestKlipyItemsRunEveryAction(t *testing.T) {
 	ctx := context.Background()
 	for name, run := range map[string]func(*ActionService, provider.Gif) error{
 		"copy":        func(s *ActionService, g provider.Gif) error { _, err := s.Copy(ctx, g); return err },
@@ -1344,27 +1342,22 @@ func TestGatedKlipyFileActions(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := &platform.Fake{Trusted: true, Frontmost: prevApp}
-			s, fx, _, k := klipyService(t, f)
-			s.KlipyFileActions = false
+			s, _, _, k := klipyService(t, f)
 			dl := t.TempDir()
 			s.DownloadsDir = func() string { return dl }
-			if err := run(s, k); actionKind(err) != "klipy_gated" {
-				t.Fatalf("err = %v, want kind klipy_gated", err)
+			if err := run(s, k); err != nil {
+				t.Fatal(err)
 			}
-			staged, _ := os.ReadDir(fx.dir)
 			saved, _ := os.ReadDir(dl)
-			if len(staged)+len(saved) != 0 || fx.hits.Load() != 0 || len(f.Calls) != 0 {
-				t.Errorf("gated %s: %d staged, %d saved, %d requests, calls %q; want none", name, len(staged), len(saved), fx.hits.Load(), f.Calls)
+			if name == "download" {
+				if len(saved) != 1 {
+					t.Errorf("%d files saved, want 1", len(saved))
+				}
+				return
+			}
+			if !exists(stagedPath(t, f)) {
+				t.Error("no staged file on the pasteboard")
 			}
 		})
-	}
-}
-
-func TestGatedKlipyTextStillWorks(t *testing.T) {
-	f := &platform.Fake{}
-	s, _, _, k := klipyService(t, f)
-	s.KlipyFileActions = false
-	if r, err := s.CopyText(context.Background(), k, "link"); err != nil || r.Message != "Copied link" {
-		t.Errorf("CopyText(klipy, link) while gated = %+v, %v", r, err)
 	}
 }
