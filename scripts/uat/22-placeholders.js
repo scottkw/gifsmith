@@ -464,5 +464,79 @@ await saveScreenshot(await page.screenshot(), "gifsmith-22-small-panel.png");
 await setPref("theme", "");
 await setPref("gridSearch", "medium");
 
+console.log("part 11");
+// 11. Filter text asks for everything the tab does not hold, once; what cannot be judged by its title
+// stays; the first title match is selected.
+const many = [...Array.from({ length: 249 }, (_, i) => `giphy-${i + 1}`), "gone-1"];
+const header = () => page.locator(".header").first().innerText();
+const selectedName = () => page.locator("#grid .tile[aria-selected=true]").getAttribute("aria-label");
+await fresh(many, { hold: true });
+await page.locator("#grid .tile .pulse").first().waitFor({ timeout: 5000 });
+await settle();
+eq((await asked()).map(([, ids]) => ids.length), [100], "opening 250 favorites");
+const counted = await spent();
+await input.press("z");
+await settle();
+eq((await asked()).map(([, ids]) => ids.length), [100, 100, 50], "the first letter");
+eq(await header(), "GIPHY · Searching…", "header while looking up");
+await input.press("z");
+await input.press("z");
+await settle();
+eq((await asked()).length, 3, "later letters asked");
+if (await content.locator("h2", { hasText: "No matches" }).count()) fail("No matches while a lookup is pending");
+await input.fill("moment 24");
+await release();
+await page.locator(".header", { hasText: "GIPHY · 12" }).waitFor({ timeout: 8000 }).catch(async () => fail("header " + (await header())));
+eq((await spent()) - counted, 3, "requests for 250 favorites");
+eq(await selectedName(), "GIPHY moment 24, GIPHY", "selected after the answers");
+await input.fill("zzz");
+eq(await header(), "GIPHY · 1", "only the unavailable one is left");
+if (await content.locator("h2", { hasText: "No matches" }).count()) fail("No matches with an unavailable entry");
+
+// The first title match is selected, not a placeholder before it.
+await fresh(["gone-1", "giphy-1", "giphy-2"]);
+await loaded(2);
+await input.fill("moment 2");
+eq([await tiles.count(), await selectedName()], [2, "GIPHY moment 2, GIPHY"], "first title match");
+// With a filter the footer offers no Remove and never Copy or Paste, and the menu row has no shortcut.
+await input.press("ArrowLeft");
+await says(sentence, "filtered");
+eq(await hints(), "↵ Try Again ⌘K Actions", "filtered hints");
+eq(await rows(), ["Try Again ↵", "Remove from Favorites ⌘⇧F"], "filtered menu");
+// ⌘⌫ with the caret at the end edits the text; at the start it removes, and ⌘Z restores.
+await input.press("Meta+Backspace");
+eq([await input.inputValue(), await tiles.count()], ["", 3], "⌘⌫ at the end of the filter");
+await input.fill("moment 2");
+await input.press("ArrowLeft");
+await says(sentence, "filtered again");
+await input.evaluate((el) => el.setSelectionRange(0, 0));
+await input.press("Meta+Backspace");
+await undo("Removed from Favorites").waitFor({ timeout: 5000 });
+eq([await input.inputValue(), await tiles.count()], ["moment 2", 1], "⌘⌫ at the start of the filter");
+await input.press("Meta+z");
+await page.locator("#tile-1").waitFor({ timeout: 5000 });
+eq(await selectedName(), "GIF 1, GIPHY, Not available from GIPHY", "⌘Z reselects the restored placeholder");
+
+// The selected entry stays selected when others leave; a failed one stays; text carried to the other
+// tab asks for that tab's missing entries.
+await fresh(["giphy-1", "giphy-2", "giphy-3"], { hold: true }, ["giphy-4", "giphy-5"]);
+await pulses(3);
+await input.fill("moment 3");
+await input.press("ArrowRight");
+await input.press("ArrowRight");
+await page.locator("#tile-2[aria-selected=true]").waitFor({ timeout: 2000 });
+await release();
+await loaded(1);
+eq([await tiles.count(), await selectedName()], [1, "GIPHY moment 3, GIPHY"], "selection when others leave");
+await forgetAsked();
+await recentsTab();
+await page.locator(".header", { hasText: "GIPHY" }).waitFor({ timeout: 5000 });
+await settle();
+eq(await asked(), [["giphy", ["giphy-4", "giphy-5"]]], "text carried to Recents");
+await later({ kind: "network" });
+await input.fill("zzz");
+await settle();
+eq(await tiles.count(), 3, "failed entries under a filter");
+
 if (errors.length) fail("page errors: " + errors.join("; "));
 console.log("UAT OK");

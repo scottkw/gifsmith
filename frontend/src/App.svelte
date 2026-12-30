@@ -52,7 +52,7 @@
   import { panelNote, type BudgetKey } from './lib/budget';
   import { actionErrorText, downloadedText, errorState, libraryErrorText, pagingMessage, placeholderFor, providerName, revokedMessage, type Placeholder } from './lib/errors';
   import { buildActions, ON_PLACEHOLDER, type ActionId, type ActionRow } from './lib/actions';
-  import { begin, fail, forget, land, onShow, resolve, toAsk, toRetry, type Details } from './lib/details';
+  import { begin, fail, forget, isOld, land, needsLookup, onShow, resolve, toAsk, toRetry, type Details } from './lib/details';
   import { move, nearEnd, routeKey } from './lib/grid';
   import { flatItems, moveSectioned, sections } from './lib/library';
   import { placeInDetails, placeMenu } from './lib/popover';
@@ -100,6 +100,7 @@
     pageErr: ProviderErr | null; // page 2+ error (S9a/S12a)
     pageErrAt: number;
     stale: boolean; // fetched with old provider parameters: refetch the first page when next shown
+    at: number; // when the first page arrived
   };
   const fresh = (): PState => ({
     status: 'idle',
@@ -114,6 +115,7 @@
     pageErr: null,
     pageErrAt: 0,
     stale: false,
+    at: 0,
   });
   const states = $state<Record<SlotId, PState>>({ giphy: fresh(), clips: fresh(), klipy: fresh(), finergifs: fresh() });
   let { initial }: { initial: SettingsSnapshot } = $props();
@@ -194,9 +196,12 @@
     ),
   );
   const positions = $derived(new Map(flatItems(sections(libGifs, '')).map((g, i) => [keyOf(g), i + 1])));
-  // The query filters library titles locally: no request, no debounce (D-06).
-  const libSections = $derived(libTab && library ? sections(libGifs, query) : []);
+  // The query filters library titles locally: no request, no debounce (D-06). A placeholder has no
+  // title to judge, so it stays.
+  const libSections = $derived(libTab && library ? sections(libGifs, query, (g) => placeholders.has(keyOf(g))) : []);
   const libItems = $derived(flatItems(libSections));
+  // Sections still being looked up for a filter; their header says Searching….
+  const pending = $derived(new Set<string>(query.trim() ? libItems.filter((g) => placeholders.get(keyOf(g))?.loading).map((g) => g.provider) : []));
   const favKeys = $derived(new Set(library?.favorites.map((e) => keyOf(e.gif)) ?? []));
   // What the selection indexes: the library's flat item list, or the provider grid.
   const items = $derived(libTab ? libItems : cur.items);
@@ -287,9 +292,10 @@
     };
   });
 
-  // What is visible and not asked yet. A lookup in flight or failed counts as asked, so this settles.
+  // What is visible, or all of it under filter text, and not asked yet. A lookup in flight or failed
+  // counts as asked, so this settles.
   $effect(() => {
-    const want = visible;
+    const want = query.trim() ? 'all' : visible;
     const d = details;
     if (!libTab || !library || library.unreadable.includes(libTab)) return;
     const asks = toAsk(saved, d, want);
@@ -314,6 +320,12 @@
     if (!g) return;
     reselect(keyOf(g));
     if (menuOpen && (!items[selected] || keyOf(items[selected]) !== keyOf(g))) closeMenu(); // its item left
+  }
+
+  // A filter's first title match, else the first entry.
+  function firstPick() {
+    const i = query.trim() ? libItems.findIndex((g) => !placeholders.has(keyOf(g))) : -1;
+    return i >= 0 ? i : libItems.length ? 0 : -1;
   }
 
   // Selects k in the library list; if it is gone, the selection clamps.
@@ -406,7 +418,7 @@
       // Registering the hotkey at launch emits no settings:changed, so the first snapshot can be too old.
       const seen = settingsEvents;
       snapshot().then((s) => seen === settingsEvents && onSettings(s), () => {});
-      if (!libTab && states[active].stale) show(active);
+      if (!libTab && (dropOld(active) || states[active].stale)) show(active);
       if (card) setup?.focus();
       else {
         input.focus();
@@ -470,7 +482,7 @@
     const prev = want ?? (libTab && items[selected] ? keyOf(items[selected]) : '');
     library = snap;
     if (!libTab) return;
-    if (want === '' && libItems.length) selected = 0;
+    if (want === '' && libItems.length) selected = firstPick();
     else reselect(prev);
   }
 
@@ -542,7 +554,7 @@
     savedKey = '';
     clearTimeout(saveTimer);
     if (libTab) {
-      selected = libItems.length ? 0 : -1;
+      selected = firstPick();
       return;
     }
     if (!wanted()) show(active); // trending or S8 at once, no debounce
@@ -598,6 +610,15 @@
     else runFirst(p, q);
   }
 
+  // GIPHY and Clips answers are shown for 10 minutes ([Reload]): older ones are cleared before the next
+  // fetch and when their tab or the panel is shown, never while they stay on screen. True = cleared.
+  function dropOld(p: SlotId): boolean {
+    const s = states[p];
+    if (!needsLookup(p) || (s.status !== 'ready' && s.status !== 'empty') || !isOld(s.at, Date.now())) return false;
+    setResults(p, null, null);
+    return true;
+  }
+
   // Shows p's own state, fetching only when what it holds belongs to another query or is stale.
   function show(p: SlotId) {
     const s = states[p];
@@ -616,6 +637,7 @@
       active = p;
       libTab = null;
       clearTransient();
+      dropOld(p);
       selected = states[p].items.length ? 0 : -1;
       if (p === 'clips' && clipsState === 'unknown') bootClips();
       else show(p);
@@ -632,7 +654,7 @@
       libTab = id;
       visible = []; // the other grid's tiles
       clearTransient();
-      selected = libItems.length ? 0 : -1;
+      selected = firstPick();
     }
     reshow();
     refreshLibrary(''); // '' = no item to keep: the first item of the fresh list
@@ -664,6 +686,7 @@
     const s = states[p];
     const call = (cursor: string) => (q ? search(p, q, cursor) : trending(p, cursor));
     s.stale = false; // fetching with the current settings now (04 IN-F04)
+    dropOld(p); // over old results the skeleton shows, not the old grid
     s.q = q;
     s.status = s.items.length ? 'refreshing' : 'loading';
     try {
@@ -685,6 +708,7 @@
     cancel(`page:${p}`);
     s.seq++;
     s.items = page?.items ?? [];
+    if (page) s.at = Date.now();
     s.next = page?.next ?? '';
     s.more = more;
     s.paging = page && !s.next ? 'end' : 'idle';
@@ -1211,6 +1235,7 @@
               reduced={reducedMotion}
               {placeholders}
               {positions}
+              {pending}
               onvisible={(gifs) => (visible = gifs)}
               onselect={select}
               onmenu={contextMenu}
