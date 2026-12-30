@@ -87,7 +87,7 @@
   let reducedMotion = $state(motionQuery.matches);
   const FAVORITES_MAX = 1000; // library.FavoritesMax
   const UNDO_TOAST_MS = 5000;
-  const AX_FAILED = "Couldn't ask macOS for Accessibility access. Try again.";
+  const AX_FAILED = "Couldn't ask macOS for permission to paste. Try again.";
 
   type Status = 'idle' | 'loading' | 'refreshing' | 'ready' | 'empty' | 'error';
   type Paging = 'idle' | 'loading' | 'end' | 'error';

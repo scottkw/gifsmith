@@ -69,7 +69,7 @@
     {/if}
   </span>
   {#if needsAccessibility}
-    <button class="secondary" title="Turn on Accessibility for Gifsmith so pastes happen automatically" onclick={onenable}
+    <button class="secondary" title="Allow Gifsmith in System Settings so pastes happen automatically" onclick={onenable}
       >Enable Automatic Paste…</button
     >
   {:else if placeholder}

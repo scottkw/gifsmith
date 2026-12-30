@@ -57,7 +57,7 @@ await center.locator(".msg", { hasText: "Copied — press ⌘V to paste" }).wait
 const msg = (await center.locator(".msg").innerText()).trim();
 if (msg !== "Copied — press ⌘V to paste") fail("T5a text: " + msg);
 const enable = page.getByRole("button", { name: "Enable Automatic Paste…" });
-if ((await enable.getAttribute("title")) !== "Turn on Accessibility for Gifsmith so pastes happen automatically") fail("Enable title");
+if ((await enable.getAttribute("title")) !== "Allow Gifsmith in System Settings so pastes happen automatically") fail("Enable title");
 // P21: the check icon's gap is a margin, not a text node (↵ copy shows the success toast T1).
 await input.press("Enter");
 await page.locator("footer .center.success .check").waitFor({ timeout: 10000 });

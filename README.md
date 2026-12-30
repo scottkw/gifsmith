@@ -61,7 +61,7 @@ The Finer Gifs Club needs no key.
 
 Open **Settings…** from the menu bar icon, or press **⌘,** in the panel.
 
-- **General**: theme, open at login, automatic paste (Accessibility), the ↵ and ⌘↵ actions, and updates.
+- **General**: theme, open at login, automatic paste, the ↵ and ⌘↵ actions, and updates.
 - **Keys**: add, test, change or remove the GIPHY and Klipy keys.
 - **Hotkeys**: change the Open Gifsmith shortcut, and add shortcuts for Favorites and Recents.
 - **Search**: grid size, GIFs per page, GIPHY content rating and language, and Klipy country.
@@ -97,7 +97,7 @@ Gifsmith never replaces itself. If any check fails, it deletes the download and 
 ## Known limits
 
 - **GIPHY Clips needs an approved GIPHY key.** GIPHY grants Clips access only on request (clips@giphy.com). With an ordinary key, the Clips tab explains how to ask.
-- **Pasting needs Accessibility access** (Settings → General → Automatic paste). Copying always works without it. Without the permission, paste actions copy the GIF and tell you to press ⌘V.
+- **Pasting needs a macOS permission** (Settings → General → Automatic paste). In System Settings > Privacy & Security it is called "System & App Protection Override" from macOS 27.3, and "Accessibility" before that. Copying always works without it. Without the permission, paste actions copy the GIF and tell you to press ⌘V.
 - **Paste is verified** in TextEdit, Notes, Mail and Messages. Slack, Discord, Telegram and browser text fields are not tested yet.
 - **⌥ + letter hotkeys on non-QWERTY layouts** can bind a different key from the one you pressed, because macOS resolves letters through the active keyboard layout. Use **Test** in Settings → Hotkeys to check a shortcut.
 - **The Finer Gifs Club** is a hobby service and is sometimes unavailable. The other providers keep working.

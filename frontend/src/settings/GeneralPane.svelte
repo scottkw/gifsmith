@@ -240,7 +240,7 @@
     try {
       if (await requestAccessibility()) axOn = true;
     } catch {
-      axError = "Couldn't ask macOS for Accessibility access. Try again.";
+      axError = "Couldn't ask macOS for permission to paste. Try again.";
     }
   }
 </script>
@@ -294,7 +294,7 @@
       ? ''
       : axOn
         ? 'Paste actions put the GIF straight into the app you were using.'
-        : 'Paste actions need Accessibility access. Copying always works without it.'}
+        : 'Paste actions need permission from macOS. Copying always works without it.'}
   >
     {#if axOn}
       <span class="on">
@@ -303,7 +303,7 @@
       </span>
     {:else if axOn === false}
       <span class="off">Off</span>
-      <button class="btn-primary" aria-label="Grant Accessibility access" onclick={grant}>Grant Access…</button>
+      <button class="btn-primary" aria-label="Grant Access for automatic paste" onclick={grant}>Grant Access…</button>
     {/if}
   </SettingRow>
 </div>
