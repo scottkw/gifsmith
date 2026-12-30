@@ -278,6 +278,9 @@ func (s *spike) drag(kind string, mouseDowns C.int) {
 	}
 	s.number++
 	path := filepath.Join(s.dir, fmt.Sprintf("spike-%d%s", s.number, filepath.Ext(fixtures[kind])))
+	if err := os.MkdirAll(s.dir, 0o700); err != nil { // the cache folder can be cleaned away while this runs
+		logf("folder: %v", err)
+	}
 	if err := copyNew(filepath.Join(s.fixtureDir, fixtures[kind]), path); err != nil {
 		logf("copy: %v", err)
 		s.status("Could not make the test file. See the log.")
