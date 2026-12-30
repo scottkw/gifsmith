@@ -5,9 +5,13 @@
 
   let {
     gif,
+    favorite,
+    overlay,
     onmenu,
   }: {
     gif: Gif;
+    favorite: boolean; // star badge
+    overlay: boolean; // a copy, paste, download or crop is running
     onmenu: () => void; // right-click on the media opens the action menu
   } = $props();
 
@@ -50,6 +54,20 @@
         <img class:waiting={!loaded} src={gif.downloadUrl} alt={name} draggable="false" onload={() => (loaded = true)} />
       {/if}
     {/key}
+    {#if gif.isClip}
+      <span class="badge" aria-hidden="true">MP4</span>
+    {/if}
+    {#if gif.ad}
+      <span class="badge" aria-hidden="true">Ad</span>
+    {/if}
+    {#if favorite}
+      <span class="fav" aria-hidden="true">
+        <svg viewBox="0 0 16 16"><path d="M8 1.5l1.9 4.1 4.5.5-3.4 3 1 4.4L8 11.3l-4 2.2 1-4.4-3.4-3 4.5-.5z" /></svg>
+      </span>
+    {/if}
+    {#if overlay}
+      <div class="overlay"><span class="spinner" role="status" aria-label="Loading"></span></div>
+    {/if}
   </div>
 </div>
 
@@ -80,5 +98,43 @@
   }
   .waiting {
     opacity: 0;
+  }
+  /* .badge, .fav and .overlay: copied from Tile.svelte, which other phases are changing. */
+  .badge {
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 4px;
+    background: var(--scrim);
+    color: #fff;
+    font: var(--label);
+  }
+  .fav {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--scrim);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .fav svg {
+    width: 12px;
+    height: 12px;
+    fill: #fff;
+  }
+  .overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.4);
+    color: #fff;
   }
 </style>

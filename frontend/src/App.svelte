@@ -316,6 +316,9 @@
 
   onMount(async () => {
     input.focus();
+    // A click elsewhere only orders the panel out: this is how the page learns that it was hidden,
+    // and a playing Clip must stop then.
+    document.addEventListener('visibilitychange', () => document.hidden && view === 'preview' && (view = ''));
     motionQuery.addEventListener('change', (e) => (reducedMotion = e.matches));
     Events.On('budget:changed', (e) => {
       budgetEvents++;
@@ -484,6 +487,7 @@
   // No search while an IME composition is open; compositionend calls this again.
   function onInput(e?: Event) {
     endChip(); // any edit, composition updates included
+    if (view === 'preview') view = ''; // typing, paste, Backspace, undo and IME all come through here
     if ((e as InputEvent | undefined)?.isComposing) return;
     clearTransient();
     clearTimeout(timer);
@@ -798,6 +802,7 @@
     // ⌘, from any panel context (search, setup card key field, action menu): Go hides the panel first.
     if (a === 'settings') {
       e.preventDefault();
+      if (view === 'preview') view = '';
       openSettings().catch(() => {}); // nothing to show: the tray's Settings… still works
     } else if (a.startsWith('slot')) {
       e.preventDefault();
@@ -819,6 +824,7 @@
       gif: g,
       tab: libTab ?? 'provider',
       inDetails,
+      inPreview: previewing,
       favorited: favKeys.has(keyOf(g)),
       primary,
       secondary,
@@ -1259,7 +1265,12 @@
   </section>
 
   {#if previewing}
-    <Preview gif={items[selected]} onmenu={() => contextMenu(-1)} />
+    <Preview
+      gif={items[selected]}
+      favorite={libTab !== 'favorites' && favKeys.has(keyOf(items[selected]))}
+      {overlay}
+      onmenu={() => contextMenu(-1)}
+    />
   {/if}
 
   {#if menuOpen}
