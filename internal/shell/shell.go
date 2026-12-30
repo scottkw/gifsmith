@@ -128,7 +128,23 @@ func New(app *application.App, plat platform.Platform, trayIcon []byte) *Shell {
 	return s
 }
 
-func (s *Shell) trayMenu() *application.Menu { return application.NewMenu() }
+// trayMenu builds the menu bar menu and keeps the items that change later. It needs no running app.
+func (s *Shell) trayMenu() *application.Menu {
+	menu := application.NewMenu()
+	s.openItem = menu.Add("Open Gifsmith").OnClick(func(*application.Context) { s.Show() })
+	s.openPlain = menu.Add("Open Gifsmith").SetHidden(true).OnClick(func(*application.Context) { s.Show() })
+	s.recents = newRecentsMenu(menu.AddSubmenu("Recents"), func(key string) {
+		if s.OnRecent != nil {
+			s.OnRecent(key)
+		}
+	})
+	// Key equivalents are display only: a tray menu takes keys only while it is open.
+	menu.Add("Settings…").SetAccelerator("CmdOrCtrl+,").OnClick(func(*application.Context) { s.OpenSettings() })
+	s.updateItem = menu.Add("Update to Gifsmith…").SetHidden(true).OnClick(func(*application.Context) { s.RevealUpdates() })
+	menu.AddSeparator()
+	menu.Add("Quit Gifsmith").SetAccelerator("CmdOrCtrl+Q").OnClick(func(*application.Context) { s.app.Quit() })
+	return menu
+}
 
 func (s *Shell) Toggle() {
 	s.mu.Lock()
