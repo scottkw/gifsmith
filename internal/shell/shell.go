@@ -30,6 +30,10 @@ type Shell struct {
 	openPlain *application.MenuItem
 	// updateItem is the tray "Update to Gifsmith {latest}…" item, hidden until a check finds one.
 	updateItem *application.MenuItem
+	recents    *recentsMenu
+	// OnRecent copies the recent with this key ("provider:id"), in its own goroutine. Set before
+	// app.Run.
+	OnRecent func(key string)
 	// OnSettingsInactive runs when Settings hides or loses focus (main: resume suspended hotkeys).
 	// Set before app.Run.
 	OnSettingsInactive func()
@@ -110,6 +114,11 @@ func New(app *application.App, plat platform.Platform, trayIcon []byte) *Shell {
 	menu := app.NewMenu()
 	s.openItem = menu.Add("Open Gifsmith").OnClick(func(*application.Context) { s.Show() })
 	s.openPlain = menu.Add("Open Gifsmith").SetHidden(true).OnClick(func(*application.Context) { s.Show() })
+	s.recents = newRecentsMenu(menu.AddSubmenu("Recents"), func(key string) {
+		if s.OnRecent != nil {
+			s.OnRecent(key)
+		}
+	})
 	// Key equivalents are display only: a tray menu takes keys only while it is open.
 	menu.Add("Settings…").SetAccelerator("CmdOrCtrl+,").OnClick(func(*application.Context) { s.OpenSettings() })
 	s.updateItem = menu.Add("Update to Gifsmith…").SetHidden(true).OnClick(func(*application.Context) { s.RevealUpdates() })

@@ -24,8 +24,6 @@ func TestMenuRows(t *testing.T) {
 		{"klipy:i", "", at(2026, 12, 29, 11, 47), true},
 		{"finergifs:j", "That's what she said", at(2025, 12, 31, 23, 59), false},
 	}, now)
-	var got []MenuRow
-	got = append(got, rows...)
 	want := []MenuRow{
 		{"giphy:a", "cat typing · 14:32"},
 		{"giphy:b", "cat typing · 14:32 (2)"},
@@ -38,8 +36,8 @@ func TestMenuRows(t *testing.T) {
 		{"klipy:i", "11:47 · Ad"},
 		{"finergifs:j", "That's what she said · Dec 31, 2025, 23:59"},
 	}
-	if !slices.Equal(got, want) {
-		t.Errorf("rows = %q\nwant %q", got, want)
+	if !slices.Equal(rows, want) {
+		t.Errorf("rows = %q\nwant %q", rows, want)
 	}
 }
 
