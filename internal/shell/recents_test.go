@@ -150,3 +150,41 @@ func TestTrayTextConcurrent(t *testing.T) {
 		}
 	})
 }
+
+// whole lists every item, hidden ones too, with a submenu's items indented under it.
+func whole(m *application.Menu, indent string) []string {
+	var out []string
+	for i := 0; m.ItemAt(i) != nil; i++ {
+		it := m.ItemAt(i)
+		l := it.Label()
+		if it.IsSeparator() {
+			l = "---"
+		}
+		if it.Hidden() {
+			l += " (hidden)"
+		}
+		if !it.Enabled() {
+			l = "[" + l + "]"
+		}
+		out = append(out, indent+l)
+		if it.IsSubmenu() {
+			out = append(out, whole(it.GetSubmenu(), indent+"  ")...)
+		}
+	}
+	return out
+}
+
+func TestTrayMenu(t *testing.T) {
+	got := whole((&Shell{}).trayMenu(), "")
+	want := []string{"Open Gifsmith", "Open Gifsmith (hidden)", "Recents", "  [No recent GIFs]"}
+	for range recentGroups { // a header and the rows per provider, all hidden until there are recents
+		want = append(want, "  [ (hidden)]")
+		for range recentRows {
+			want = append(want, "   (hidden)")
+		}
+	}
+	want = append(want, "Settings…", "Update to Gifsmith… (hidden)", "---", "Quit Gifsmith")
+	if !slices.Equal(got, want) {
+		t.Errorf("tray menu = %q\nwant %q", got, want)
+	}
+}

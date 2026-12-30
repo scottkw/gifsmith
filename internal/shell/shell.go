@@ -112,20 +112,7 @@ func New(app *application.App, plat platform.Platform, trayIcon []byte) *Shell {
 	// No window is attached: with only a menu, a click opens the menu.
 	tray := app.SystemTray.New()
 	tray.SetTemplateIcon(trayIcon)
-	menu := app.NewMenu()
-	s.openItem = menu.Add("Open Gifsmith").OnClick(func(*application.Context) { s.Show() })
-	s.openPlain = menu.Add("Open Gifsmith").SetHidden(true).OnClick(func(*application.Context) { s.Show() })
-	s.recents = newRecentsMenu(menu.AddSubmenu("Recents"), func(key string) {
-		if s.OnRecent != nil {
-			s.OnRecent(key)
-		}
-	})
-	// Key equivalents are display only: a tray menu takes keys only while it is open.
-	menu.Add("Settings…").SetAccelerator("CmdOrCtrl+,").OnClick(func(*application.Context) { s.OpenSettings() })
-	s.updateItem = menu.Add("Update to Gifsmith…").SetHidden(true).OnClick(func(*application.Context) { s.RevealUpdates() })
-	menu.AddSeparator()
-	menu.Add("Quit Gifsmith").SetAccelerator("CmdOrCtrl+Q").OnClick(func(*application.Context) { app.Quit() })
-	tray.SetMenu(menu)
+	tray.SetMenu(s.trayMenu())
 	s.trayText.set = tray.SetLabel
 	log.Printf("tray menu ready")
 
@@ -140,6 +127,8 @@ func New(app *application.App, plat platform.Platform, trayIcon []byte) *Shell {
 	})
 	return s
 }
+
+func (s *Shell) trayMenu() *application.Menu { return application.NewMenu() }
 
 func (s *Shell) Toggle() {
 	s.mu.Lock()
