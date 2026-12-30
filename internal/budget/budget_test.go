@@ -133,3 +133,62 @@ func TestReset(t *testing.T) {
 	c.Reset(provider.Klipy, 0)
 	want(t, c, 99, 100)
 }
+
+func record(c *Counter, n, status int) {
+	for range n {
+		c.Record(provider.GIPHY, status)
+	}
+}
+
+func Test429IsZeroUntilASuccess(t *testing.T) {
+	c := Open(t.TempDir(), newClock().now)
+	record(c, 3, 200)
+	record(c, 1, 429)
+	want(t, c, 0, 100)
+	record(c, 1, 500) // a failure that is not a 429 does not clear it
+	want(t, c, 0, 100)
+	record(c, 1, 200)
+	want(t, c, 94, 100) // six calls in the last hour
+}
+
+func Test429EndsAfterAnHour(t *testing.T) {
+	dir := t.TempDir()
+	clk := newClock()
+	c := Open(dir, clk.now)
+	record(c, 1, 429)
+	clk.add(59 * time.Minute)
+	want(t, Open(dir, clk.now), 0, 100)
+	clk.add(time.Minute)
+	want(t, c, 100, 100)
+}
+
+func Test101SuccessesMeanNoEstimate(t *testing.T) {
+	dir := t.TempDir()
+	clk := newClock()
+	c := Open(dir, clk.now)
+	record(c, 100, 200)
+	want(t, c, 0, 100)
+	record(c, 1, 200)
+	want(t, c, -1, 100)
+	want(t, Open(dir, clk.now), -1, 100) // after a relaunch
+	clk.add(5 * time.Hour)
+	want(t, Open(dir, clk.now), -1, 100) // and later that day
+	c.Reset(provider.GIPHY, 1)           // another key is another limit
+	want(t, c, 99, 100)
+}
+
+func Test101CallsWithFailuresKeepTheEstimate(t *testing.T) {
+	c := Open(t.TempDir(), newClock().now)
+	record(c, 100, 200)
+	record(c, 1, 500)
+	want(t, c, 0, 100)
+}
+
+func Test429EndsNoEstimate(t *testing.T) {
+	c := Open(t.TempDir(), newClock().now)
+	record(c, 101, 200)
+	record(c, 1, 429)
+	want(t, c, 0, 100)
+	record(c, 1, 200) // the 101 before the 429 are no evidence any more
+	want(t, c, 0, 100)
+}

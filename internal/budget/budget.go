@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io/fs"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -34,7 +35,7 @@ type Left struct {
 // call and keyState hold times and flags only: never a key, a query or a URL.
 type call struct {
 	At int64 `json:"at"` // unix ms
-	OK bool  `json:"ok"` // a 2xx answer
+	OK bool  `json:"ok"` // a 2xx answer, with no 429 since
 }
 
 type keyState struct {
@@ -110,7 +111,30 @@ func within(ms int64, now time.Time) bool {
 // not answered.
 func (c *Counter) Record(p provider.ID, status int) {
 	c.change(p, func(k *keyState) {
-		k.Calls = append(k.Calls, call{At: c.now().UnixMilli(), OK: status >= 200 && status <= 299})
+		now, ok := c.now().UnixMilli(), status >= 200 && status <= 299
+		k.Calls = append(k.Calls, call{At: now, OK: ok})
+		switch {
+		case status == http.StatusTooManyRequests:
+			k.LimitedAt = now
+			k.Higher = false
+			// The limit was reached, so the successes so far are no evidence of a higher one.
+			for i := range k.Calls {
+				k.Calls[i].OK = false
+			}
+		case ok:
+			k.LimitedAt = 0
+		}
+		successes := 0
+		for _, x := range k.Calls {
+			if x.OK {
+				successes++
+			}
+		}
+		// More than Limit successes in one window are evidence of a higher limit, not proof: a
+		// vendor counting by the clock hour allows up to 200 in a rolling one. A 429 corrects it.
+		if successes > Limit {
+			k.Higher = true
+		}
 	})
 }
 
@@ -153,6 +177,12 @@ func (c *Counter) Left() Left {
 	defer c.mu.Unlock()
 	now := c.now()
 	left := func(k *keyState) int {
+		switch {
+		case k.Higher:
+			return -1
+		case k.LimitedAt != 0 && within(k.LimitedAt, now): // the vendor said 429
+			return 0
+		}
 		n := 0
 		for _, x := range k.Calls {
 			if within(x.At, now) {

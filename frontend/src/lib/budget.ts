@@ -15,3 +15,9 @@ export function panelNote(left: number | undefined, key: BudgetKey | null) {
     warn: left <= WARN_AT,
   };
 }
+
+// A key card's line, at any count.
+export function cardNote(left: number | undefined) {
+  if (left === undefined || left < 0) return null;
+  return { text: `About ${left} of 100 requests left this hour.`, warn: left <= WARN_AT };
+}

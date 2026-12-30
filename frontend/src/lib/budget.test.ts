@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { panelNote } from './budget.ts';
+import { cardNote, panelNote } from './budget.ts';
 
 test('the panel note shows from 25 down and warns from 10', () => {
   assert.equal(panelNote(26, 'giphy'), null);
@@ -24,4 +24,13 @@ test('no note without an estimate or a key', () => {
   assert.equal(panelNote(-1, 'giphy'), null);
   assert.equal(panelNote(undefined, 'giphy'), null);
   assert.equal(panelNote(5, null), null);
+});
+
+test('a key card shows any count and warns from 10', () => {
+  assert.deepEqual(cardNote(100), { text: 'About 100 of 100 requests left this hour.', warn: false });
+  assert.equal(cardNote(11)?.warn, false);
+  assert.equal(cardNote(10)?.warn, true);
+  assert.equal(cardNote(0)?.text, 'About 0 of 100 requests left this hour.');
+  assert.equal(cardNote(-1), null);
+  assert.equal(cardNote(undefined), null);
 });

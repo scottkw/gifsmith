@@ -89,9 +89,13 @@ func (s *SettingsService) SaveKey(ctx context.Context, p, key string) error {
 		log.Printf("key rejected for %s: %s", id, kindOf(err))
 		return err
 	}
+	old, had := s.Keys.Get(id)
 	if err := s.Keys.Set(id, key); err != nil {
 		log.Printf("key not saved for %s: keychain write failed", id)
 		return errors.New("couldn't save the key to the macOS Keychain")
+	}
+	if had && old != key {
+		s.Budget.Reset(id, 1) // the call that checked the new key was counted on the old one
 	}
 	s.Svc.Invalidate(id)
 	s.Svc.Seed(id, "", page)
@@ -196,6 +200,7 @@ func (s *SettingsService) RemoveKey(ctx context.Context, p string) error {
 		return errKeychainDelete
 	}
 	s.Svc.Invalidate(id)
+	s.Budget.Reset(id, 0)
 	if id == provider.GIPHY {
 		s.Clips.Reset() // no key, so no probe until a new key passes a GIFs call
 	}

@@ -1,7 +1,8 @@
 // dev-browser UAT (QuickJS sandbox, Playwright Page API). Run via:
 //   UAT_SEED_BUDGET=60,80 bash scripts/smoke-browser-loop.sh --uat scripts/uat/22-budget.js
 // Headless only, fixture keys only. The request estimate (BUDG-01): the panel note's thresholds and
-// views and its fit beside the spinner and a long query. The seed leaves GIPHY 40 and Klipy 20.
+// views, its fit beside the spinner and a long query, and the Settings lines (BUDG-02). The seed
+// leaves GIPHY 40 and Klipy 20.
 const page = await browser.newPage();
 const fail = (msg) => {
   throw new Error("UAT FAIL: " + msg);
@@ -60,21 +61,58 @@ if (await note.count()) fail("note above 25");
 await spendTo(26);
 if (await note.count()) fail("note at 26");
 
+// The Settings window beside the panel: a line for a saved key, none for a missing one, and Test
+// lowers the number on both pages without reopening the pane.
+const settings = await browser.newPage();
+settings.on("pageerror", (e) => errors.push("settings: " + String(e)));
+await settings.setViewportSize({ width: 640, height: 520 });
+await settings.goto("http://127.0.0.1:9245/settings.html");
+await settings.getByRole("tab", { name: "Keys", exact: true }).click();
+const giphyCard = settings.getByRole("group", { name: "GIPHY" });
+const klipyCard = settings.getByRole("group", { name: "Klipy" });
+const line = (card) => card.locator(".estimate");
+const lineFor = (n) => `About ${n} of 100 requests left this hour.`;
+const cardShows = (card, n) =>
+  card
+    .locator(".estimate", { hasText: lineFor(n) })
+    .waitFor({ timeout: 5000 })
+    .catch(async () => fail(`card line "${(await line(card).count()) ? await line(card).innerText() : ""}", want ${n} left`));
+const lineWarns = (card) => line(card).evaluate((el) => el.classList.contains("warn") && !!el.querySelector("svg"));
+await cardShows(giphyCard, 26);
+if (await lineWarns(giphyCard)) fail("card warning at 26");
+await klipyCard.getByText("Not set").waitFor({ timeout: 5000 });
+if (await line(klipyCard).count()) fail("Klipy card line without a saved key");
+await giphyCard.getByRole("button", { name: "Test GIPHY key" }).click();
+await cardShows(giphyCard, 25);
+await shows("about 25 left");
+// The line stays while the card edits or asks to remove.
+await giphyCard.getByRole("button", { name: "Change Key…" }).click();
+await cardShows(giphyCard, 25);
+await settings.keyboard.press("Escape");
+await giphyCard.getByRole("button", { name: "Remove GIPHY key" }).click();
+await cardShows(giphyCard, 25);
+await settings.keyboard.press("Escape");
+
 // 3. One search moves the number without a reload, and the note appears at 25.
 await input.fill("cats");
 await page.locator("#tile-0").waitFor({ timeout: 8000 });
-await shows("about 25 left");
-if (await warns()) fail("warning at 25");
-const label = "About 25 of 100 GIPHY and Clips requests left this hour (estimate)";
+await shows("about 24 left");
+if (await warns()) fail("warning at 24");
+const label = "About 24 of 100 GIPHY and Clips requests left this hour (estimate)";
 if ((await note.getAttribute("title")) !== label || (await note.getAttribute("aria-label")) !== label) fail("note label " + (await note.getAttribute("title")));
 if ((await input.getAttribute("aria-describedby")) !== "request-note") fail("the input does not point at the note");
 if ((await note.getAttribute("tabindex")) !== null || (await note.getAttribute("aria-live")) !== null) fail("the note is focusable or live");
 await spendTo(11);
 await shows("about 11 left");
+await cardShows(giphyCard, 11);
+if (await lineWarns(giphyCard)) fail("card warning at 11");
 if (await warns()) fail("warning at 11");
 await spendTo(10);
 await shows("about 10 left");
 if (!(await warns())) fail("no warning icon and class at 10");
+await cardShows(giphyCard, 10);
+if (!(await lineWarns(giphyCard))) fail("no card warning at 10");
+await saveScreenshot(await settings.screenshot(), "gifsmith-22-keys-warning.png");
 const [color, destructive] = await note.evaluate((el) => {
   const probe = document.body.appendChild(document.createElement("span"));
   probe.style.color = "var(--destructive)";
@@ -94,6 +132,8 @@ await tab(3, "Search KLIPY");
 if (await note.count()) fail("note on Klipy's setup card");
 await saveKey("Klipy");
 await shows("about 19 left");
+await cardShows(klipyCard, 19); // each card counts alone
+await cardShows(giphyCard, (await left()).giphy);
 await tab(4, "Search The Finer Gifs Club");
 if (await note.count()) fail("note on Finer Gifs");
 if ((await input.getAttribute("aria-describedby")) !== null) fail("aria-describedby without a note");
