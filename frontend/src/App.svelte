@@ -604,16 +604,20 @@
 
   // Every routed key is preventDefault-ed: arrows must not move the caret, and an Esc the page
   // lets through would reach the native panel's cancelOperation.
-  // ⌘⌫ and ⌘Z are the exception: they are captured only when they act (a library item is selected;
-  // an Undo toast is visible), so otherwise they stay native editing and undo in the input (Pitfall 10).
+  // ⌘⌫ and ⌘Z are the exception: they are captured only when they act (a library item is selected
+  // and nothing is left of the caret; an Undo toast is visible), so otherwise they stay native editing
+  // and undo in the input (Pitfall 10).
   function onKeydown(e: KeyboardEvent) {
     const a = routeKey(e);
     // A printable key closes Details and goes on to the input as usual.
     if (detail && a === 'none' && e.key.length === 1 && !e.metaKey && !e.ctrlKey) detailsOpen = false;
     if (a === 'none') return;
     if (chip >= 0 && chipKey(a)) return e.preventDefault();
-    if (a === 'remove' && !(libTab && items[selected])) return;
-    if (a === 'undo' && !undoVisible()) return;
+    // 03 IN-02: ⌘⌫ acts only with the caret at the start of the focused field (the search input or the
+    // menu filter), and ⌘Z from the menu filter only while it is empty; otherwise both edit the text.
+    const field = e.target as HTMLInputElement;
+    if (a === 'remove' && !(libTab && items[selected] && field.selectionStart === 0 && field.selectionEnd === 0)) return;
+    if (a === 'undo' && !(undoVisible() && (field === input || !field.value))) return;
     e.preventDefault();
     switch (a) {
       case 'left':
