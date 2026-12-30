@@ -158,3 +158,14 @@ Nothing needs to wait for Phase 6 or 8. Phase 8 adds keys to `onKeydown`, so do 
 - Works without a file change: `wails3 task <task> SIGN_IDENTITY=CDFE7587937A4EC107396D63FF4E7B63DF6F15F1`. Tested for `darwin:install:dev` (dry run, and a real signature on a scratch copy). Not tested for `darwin:release:build`; `codesign` for the DMG takes the same variable.
 - Both have the same team, and the app's designated requirement names only the team, so Accessibility permission should survive a change of certificate. Not tried.
 - Before 2027-02-01: replace the certificate in the GitHub secrets with the new one (the user's step), or later releases cannot be signed. Which certificate the secrets hold today was not checked.
+
+## Carried over from the session of Phases 6 to 8 (2026-12-30)
+
+Do these once, on the release build, as part of criterion 3:
+
+1. Drag one Klipy GIF to the Desktop with "Hide original file names" on: it moves and is named `gifsmith-….gif`.
+2. Menu bar > Recents: click a GIPHY row, ⌘V in TextEdit; the same with a Klipy row. "Copied" shows beside the icon.
+3. Without Wi-Fi, click a GIPHY row: the panel opens on Recents with "Can't reach GIPHY. Check your connection."
+4. ⌘Y opens the preview and → steps; with Reduce Motion on it stands still until ⌘P.
+5. The library command in SESSION-06-07-08.md: two `.v1.bak` files, both counts 0.
+6. Settings > General > Automatic paste > Grant Access… on macOS 27.3: which page opens? It should be "System & App Protection Override". The labels inside macOS suggest it is; nobody has clicked it. The texts were made neutral in 698e0b3.
