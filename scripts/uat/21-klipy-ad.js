@@ -103,7 +103,10 @@ await page.reload();
 await page.locator("section.content[aria-busy=false]").waitFor({ timeout: 10000 });
 await page.keyboard.press("Meta+3");
 await placeholder("Search KLIPY");
-await page.locator("#tile-1 svg.broken").waitFor({ timeout: 10000 });
+// Short waits: the sandbox can hold the abort above back until a running wait ends.
+const icon = page.locator("#tile-1 svg.broken");
+for (let i = 0; i < 200 && !(await icon.isVisible()); i++) await page.waitForTimeout(50);
+if (!(await icon.isVisible())) fail("no broken-image icon on the first ad");
 await labelled("broken image");
 await page.unroute("**/media/klipy-2-sm.gif");
 
