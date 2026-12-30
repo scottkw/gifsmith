@@ -150,3 +150,4 @@ Nothing needs to wait for Phase 6 or 8. Phase 8 adds keys to `onKeydown`, so do 
 ## Added after triage
 
 - **05 IN-03** (05-REVIEW.md): four UAT scripts hardcode 1.0.1 and fail at the 1.1.0 version bump. Fix together with the bump.
+- **08 W1** (08-VERIFICATION.md): Return is ignored while ⌘S waits for a slow menu bar copy, so the menu GIF stays on the clipboard. Known limit; fix only if the user wants it.
