@@ -225,16 +225,16 @@ func TestClipsResetDropsStaleProbe(t *testing.T) {
 
 func TestBlocked(t *testing.T) {
 	s, f, c := setup(provider.GIPHY)
-	if s.Blocked(provider.GIPHY) {
+	if s.BlockedErr(provider.GIPHY) != nil {
 		t.Error("blocked before any 429")
 	}
 	f.err = &provider.Error{Kind: provider.RateLimited, Provider: provider.GIPHY, RetryAfterSec: 120}
 	_, _ = s.Trending(ctx, provider.GIPHY, "")
-	if !s.Blocked(provider.GIPHY) || s.Blocked(provider.Klipy) {
+	if s.BlockedErr(provider.GIPHY) == nil || s.BlockedErr(provider.Klipy) != nil {
 		t.Error("want GIPHY blocked and Klipy not")
 	}
 	c.advance(121 * time.Second)
-	if s.Blocked(provider.GIPHY) {
+	if s.BlockedErr(provider.GIPHY) != nil {
 		t.Error("still blocked after Retry-After")
 	}
 }

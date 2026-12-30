@@ -215,7 +215,7 @@ func TestBudgetWriteFailureNeverFailsSaveKey(t *testing.T) {
 	}
 }
 
-func TestSaveKeyVerifiesAndSeeds(t *testing.T) {
+func TestSaveKeyVerifiesAndKeepsNoGiphyPage(t *testing.T) {
 	f := newSettings(t, "")
 	ctx := context.Background()
 	if err := f.svc.SaveKey(ctx, "giphy", "  uat-key-123  "); err != nil {
@@ -232,11 +232,11 @@ func TestSaveKeyVerifiesAndSeeds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := f.hits.Load() - before; n != 0 {
-		t.Errorf("Trending after SaveKey made %d requests, want 0 (seeded)", n)
+	if n := f.hits.Load() - before; n != 1 {
+		t.Errorf("GIPHY Trending after SaveKey made %d requests, want 1 (no page is kept)", n)
 	}
 	if len(p.Items) != 24 || !strings.Contains(p.Items[0].PreviewURL, "/media/giphy-") {
-		t.Errorf("seeded page = %d items, first %+v", len(p.Items), p.Items)
+		t.Errorf("trending page = %d items, first %+v", len(p.Items), p.Items)
 	}
 }
 
@@ -1192,7 +1192,7 @@ func TestCheckClipsUnknown(t *testing.T) {
 	// The probe's 429 blocks the shared GIPHY budget: no second probe into it.
 	s, err = f.gifs.CheckClips(ctx)
 	wantProviderErr(t, err, provider.RateLimited, provider.Clips, 0)
-	if s != "unknown" || f.probes.Load() != 1 || !f.svc.Svc.Blocked(provider.GIPHY) {
+	if s != "unknown" || f.probes.Load() != 1 || f.svc.Svc.BlockedErr(provider.GIPHY) == nil {
 		t.Errorf("CheckClips while blocked = %q, probes %d; want unknown, 1, GIPHY blocked", s, f.probes.Load())
 	}
 	if err := f.store.Set("giphy", "uat-key-123"); err != nil {
@@ -1206,7 +1206,7 @@ func TestCheckClipsUnknown(t *testing.T) {
 	}
 }
 
-// SRCH-09 tracer: a rating change is stored, flushes GIPHY's cached pages and reaches the next request.
+// SRCH-09 tracer: a rating change is stored and reaches the next request.
 func TestSetPrefGiphyRating(t *testing.T) {
 	f := newSettings(t, "")
 	ctx := context.Background()
@@ -1237,7 +1237,7 @@ func TestSetPrefGiphyRating(t *testing.T) {
 		t.Fatal(err)
 	}
 	if n := f.hits.Load() - before; n != 1 {
-		t.Errorf("Trending after a rating change made %d requests, want 1 (cache flushed)", n)
+		t.Errorf("Trending after a rating change made %d requests, want 1", n)
 	}
 	if !strings.HasPrefix(p.Items[0].Title, "[rating=g] ") {
 		t.Errorf("first title %q: the request did not carry rating=g", p.Items[0].Title)
@@ -1249,10 +1249,8 @@ func TestSetPrefGiphyRating(t *testing.T) {
 	if _, err := f.svc.SetPref(ctx, "giphyRating", "g"); err != nil {
 		t.Fatal(err)
 	}
-	before = f.hits.Load()
-	_, _ = f.gifs.Trending(ctx, "giphy", "")
-	if n := f.hits.Load() - before; n != 0 || len(*f.events) != 1 {
-		t.Errorf("unchanged rating: %d requests, events %v; want cached, no event", n, *f.events)
+	if len(*f.events) != 1 {
+		t.Errorf("unchanged rating: events %v; want no event", *f.events)
 	}
 	if _, err := os.Stat(filepath.Join(f.dir, "settings.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("an unchanged rating was written (stat err %v)", err)
@@ -1338,13 +1336,13 @@ func TestSetPrefLangCountry(t *testing.T) {
 		t.Fatalf("SetPref(giphyLang, de) = %+v, %v", snap, err)
 	}
 	if cached("giphy") || !cached("klipy") {
-		t.Error("giphyLang must flush GIPHY only")
+		t.Error("giphyLang must leave the Klipy page; GIPHY keeps none")
 	}
 	if snap, err := f.svc.SetPref(ctx, "klipyCountry", "de"); err != nil || snap.KlipyCountry != "de" || f.svc.Params().Country != "de" {
 		t.Fatalf("SetPref(klipyCountry, de) = %+v, %v", snap, err)
 	}
-	if !cached("giphy") || cached("klipy") {
-		t.Error("klipyCountry must flush Klipy only")
+	if cached("klipy") {
+		t.Error("klipyCountry must flush Klipy")
 	}
 	pg, err := f.gifs.Search(ctx, "giphy", "cat", "")
 	if err != nil || !strings.HasPrefix(pg.Items[0].Title, "[lang=de] ") {
@@ -1431,8 +1429,19 @@ func TestTestKeyUncached(t *testing.T) {
 		t.Error("a passing Test did not clear Rejected")
 	}
 	before = f.hits.Load()
-	if _, err := f.gifs.Trending(ctx, "giphy", ""); err != nil || f.hits.Load() != before {
-		t.Errorf("Trending after Test: %v, %d requests; want the seeded page", err, f.hits.Load()-before)
+	if _, err := f.gifs.Trending(ctx, "giphy", ""); err != nil || f.hits.Load() != before+1 {
+		t.Errorf("GIPHY Trending after Test: %v, %d requests; want 1 (Test seeds nothing)", err, f.hits.Load()-before)
+	}
+	if err := f.svc.SaveKey(ctx, "klipy", "uat-key-123"); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.Svc.Flush(provider.Klipy)
+	if err := f.svc.TestKey(ctx, "klipy"); err != nil {
+		t.Fatal(err)
+	}
+	before = f.hits.Load()
+	if _, err := f.gifs.Trending(ctx, "klipy", ""); err != nil || f.hits.Load() != before {
+		t.Errorf("Klipy Trending after Test: %v, %d requests; want the seeded page", err, f.hits.Load()-before)
 	}
 }
 
@@ -1504,8 +1513,18 @@ func TestRemoveKey(t *testing.T) {
 		t.Error("Keys still has the GIPHY key")
 	}
 	if _, err := f.gifs.Trending(ctx, "giphy", ""); err == nil {
-		t.Error("the seeded GIPHY page survived RemoveKey (no Invalidate)")
+		t.Error("GIPHY answered without a key")
 	}
+	if err := f.svc.SaveKey(ctx, "klipy", "uat-key-123"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.RemoveKey(ctx, "klipy"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.gifs.Trending(ctx, "klipy", ""); err == nil {
+		t.Error("the seeded Klipy page survived RemoveKey (no Invalidate)")
+	}
+	*f.events = (*f.events)[:1]
 	if s := f.clips.State(); s != search.ClipsNoKey {
 		t.Errorf("Clips state %s, want no_key", s)
 	}
