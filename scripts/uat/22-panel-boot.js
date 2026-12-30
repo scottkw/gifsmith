@@ -17,20 +17,26 @@ const PROVIDERS = 727355388;
 const LAST_PROVIDER = 3058216590;
 const CHECK_CLIPS = 1016896621;
 const TRENDING = 1523759459;
+const SET_LAST_PROVIDER = 2165858912;
 // uat.failOnce: those calls fail once. uat.broken: every Providers() fails. uat.unknown: Providers() says Clips unknown, CheckClips waits
 // in uat.held until the script answers it with reject() or lets it through with pass(). uat.holdTrending: GIPHY's
 // trending answer waits in uat.trending the same way. With uat.check set, CheckClips fails at once with that
 // kind and Providers() then says clipsSpent as uat.check.spent; uat.holdRows holds the rows read that follows
 // in uat.rows. uat.trendingFails fails GIPHY's trending list; uat.asked counts the trending calls.
+// uat.saving counts the saves of the chosen tab still on their way.
 const PATCH = `(() => {
   const real = window.fetch;
   const uat = (window.uat = { failOnce: new Set([${PROVIDERS}, ${LAST_PROVIDER}]), broken: false, unknown: false, held: [], holdTrending: false, trending: [],
-    check: null, spent: false, holdRows: false, rows: [], trendingFails: false, asked: 0, checked: 0 });
+    check: null, spent: false, holdRows: false, rows: [], trendingFails: false, asked: 0, checked: 0, saving: 0 });
   const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
   window.fetch = (url, init) => {
     const args = String(url).includes("/wails/runtime") ? JSON.parse(init.body).args : null;
     const id = args?.methodID ?? 0;
     if (uat.failOnce.delete(id) || (uat.broken && id === ${PROVIDERS})) return Promise.resolve(json(500, { message: "down" }));
+    if (id === ${SET_LAST_PROVIDER}) {
+      uat.saving++;
+      return real(url, init).finally(() => uat.saving--);
+    }
     if (id === ${TRENDING}) uat.asked++;
     const failed = (kind, provider, status) => json(422, { message: "rejected", kind: "RuntimeError", cause: { kind, provider, status } });
     if (uat.trendingFails && id === ${TRENDING} && args.args[0] === "giphy") return Promise.resolve(failed("network", "giphy"));
@@ -189,9 +195,12 @@ await input.press("Enter");
 await page.waitForTimeout(300);
 eq(await calls(), before, "Enter with the re-check used up");
 // Choosing Clips again, and a start on Clips, ask the vendor nothing: not even GIPHY's trending list.
+const saved = () => page.waitForFunction("window.uat.saving === 0", null, { timeout: 5000 });
 await page.keyboard.press("Meta+1");
+await saved(); // or the two saves could land in the other order
 await page.keyboard.press("Meta+2");
 await content.filter({ hasText: spentBody }).waitFor({ timeout: 5000 });
+await saved(); // the restart below opens the saved tab
 eq((await calls())[0], before[0], "trending calls after choosing Clips again");
 await restart("window.uat.spent = true; window.uat.check = { kind: 'http', spent: true }");
 await content.filter({ hasText: spentBody }).waitFor({ timeout: 5000 }).catch(async () => fail("start on a used-up check: " + (await content.innerText())));

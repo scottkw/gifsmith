@@ -69,7 +69,8 @@ if (!(await focused())) fail("Esc from the menu did not return focus to the sear
 
 await input.press("Escape");
 if ((await input.inputValue()) !== "") fail("Esc did not clear the query");
-if (await page.locator("[role=option]").count()) fail("grid still shown after clearing the query");
+// The old results stay until the empty list answers, as with any new search.
+await page.waitForFunction("!document.querySelector('[role=option]')", null, { timeout: 3000 }).catch(() => fail("grid still shown after clearing the query"));
 await input.press("Escape"); // empty query: PanelService.Hide (no-op in the server build)
 await page.waitForTimeout(300);
 if (!(await input.evaluate((el) => document.activeElement === el))) fail("input lost focus after Esc");

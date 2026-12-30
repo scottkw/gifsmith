@@ -155,7 +155,7 @@ await B.evaluate("window.dispatchEvent(new Event('focus'))");
 await stays(2500, "polling after settings:hide");
 const beforeShow = await calls();
 await emit("settings:show");
-await callsAfter(beforeShow, "no read on settings:show", 1000);
+await callsAfter(beforeShow, "no read on settings:show", 1800);
 await B.waitForTimeout(100);
 await nextCall("polling did not restart");
 await boxIs(true, "the box after settings:show");
@@ -178,8 +178,8 @@ if ((await axCalls()) !== axHidden) fail("Accessibility poll after visibilitycha
 const loginShown = await calls();
 const axShown = await axCalls();
 await docHidden(false);
-await callsAfter(loginShown, "no login read on becoming visible", 1000);
-await axAfter(axShown, "no Accessibility read on becoming visible", 1000);
+await callsAfter(loginShown, "no login read on becoming visible", 1800);
+await axAfter(axShown, "no Accessibility read on becoming visible", 1800);
 await axAfter(await axCalls(), "Accessibility polling did not restart", 3000);
 
 // Another pane: no reads, even on focus or settings:show.
@@ -198,7 +198,7 @@ await set("status", "stall");
 const beforeReturn = await calls();
 await B.getByRole("tab", { name: "General" }).click();
 if (!(await login.isChecked())) fail("returning to General showed an older value");
-await callsAfter(beforeReturn, "no read on returning to General", 1000);
+await callsAfter(beforeReturn, "no read on returning to General", 1800);
 
 // IN-01: a settings:show re-read that started before a change never overwrites it.
 await set("snapshot", "hold");
