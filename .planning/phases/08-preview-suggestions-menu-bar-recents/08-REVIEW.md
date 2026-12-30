@@ -43,7 +43,7 @@ findings:
   info: 5
   total: 8
   necessity: 0
-status: issues_found
+status: fixed
 ---
 
 # Phase 8: Code Review Report
@@ -71,6 +71,8 @@ The areas named for close attention:
 ## Critical Issues
 
 ### CR-01: While a menu copy downloads, a panel copy or paste is silently dropped and the older GIF wins
+
+**Status:** Fixed in f4b7f17 (with WR-01, IN-03). Not the sketched `claim`: one mutex (`internal/services/turn.go`) holds who has or waits for the turn, the request numbers and the running click's stop, so no gap between reading and cancelling. Download, Show in Finder, the Open actions and the Accessibility button wait for a menu copy; a second panel action is still refused. `TestRecentCopyEveryOrderOfEvents` covers the orders.
 
 **File:** `internal/services/actions.go:192-201` (`copyLatest`), `internal/services/actions.go:107-112` (the panel methods), `frontend/src/App.svelte:1170-1174`
 **Issue:** `copyLatest` holds `busy` for the whole download (up to 45 s). The six panel clipboard methods use `TryLock`, return `ErrBusy`, and never raise `latest`. The page ignores `busy` without a message. The menu copy therefore stays "latest", writes its GIF and says `Copied`. The user's last request is not on the clipboard, and nothing says so. ⌘S and ⌘O pressed in that window also do nothing.
@@ -105,6 +107,8 @@ Use `claim` in the six methods in place of `TryLock` and `latest.Add(1)`. `copyL
 
 ### WR-01: A download to disk (or any action still running) makes a menu copy fail as "Another copy is still running"
 
+**Status:** Fixed in f4b7f17. A click waits for a running panel action or download. After a paste with a click waiting, one more 80 ms passes before the turn is given back, so neither the menu's write nor its error panel follows ⌘V at once.
+
 **File:** `internal/services/actions.go:193-195`
 **Issue:** `copyLatest` uses `TryLock`. A ⌘S download writes neither the clipboard nor staging, yet it fails the menu copy. The panel then opens over the user's app, replaces `Downloading…` with "Another copy is still running", and the clicked GIF is never copied. The same path fails a click made while an earlier panel copy or paste is still downloading, although the click is the newer request. In the paste case `sh.Show()` also replaces the remembered paste target (`Shell.show` sets `prev`) while that paste is in flight, and the paste then hides the panel with the message on it.
 **Trigger:** press ⌘S on a large Clip, then click a menu bar Recent before the toast appears. 08-05-SUMMARY lists this as a limit.
@@ -119,6 +123,8 @@ if a.latest.Load() != n {
 A newer click cancels the context and raises `latest`, so a waiter that wakes late writes nothing. `ErrBusy` then no longer reaches the menu; update `TestRecentCopyPanelBegunBeforeTheClick`. Do this together with CR-01.
 
 ### WR-02: A failed menu copy can fetch a provider page nobody sees
+
+**Status:** Fixed in 5c7c21d, both halves. `ShowOn("recents")`, and the page's `reshow()` condition: without it `23-menu-error.js` sees the Favorites lookup made.
 
 **File:** `main.go:165-168`, `frontend/src/App.svelte:457`
 **Issue:** `Fail` calls `sh.Show()`, which emits `panel:show` with `""`. The handler runs `show(active)` when the current provider tab is stale or its GIPHY or Clips answer is over 10 minutes old. `panel:copy-error` then switches to Recents and does not cancel the request. This is the hotkey problem that 07 WR-01 fixed by naming the tab in `panel:show`.
@@ -141,11 +147,15 @@ Unproven, same handler: with the panel last on Favorites, `reshow()` can start l
 
 ### IN-01: An entry that left Recents is reported as "GIF details incomplete" and another GIF is selected
 
+**Status:** Fixed in 94968c7. Kind `not_in_recents`, "No longer in Recents. Pick another.". Nothing is selected, so ↵ does nothing until an arrow or a click picks an entry. 08-UI-SPEC section 3 has no row for this text yet.
+
 **File:** `internal/services/recentcopy.go:83-85`, `frontend/src/App.svelte:730`
 **Issue:** The message names the wrong cause. The page cannot find the key, selects the first recent, and ↵ (which the UI-SPEC calls the retry) copies that unrelated GIF. It takes a removal between the menu's relabel and the click, or during the wait behind another click, so it is rare.
 **Fix:** Return a kind of its own (for example `not_in_recents`) with "No longer in Recents. Pick another.".
 
 ### IN-02: Quitting while a menu copy runs reports a failure and shows the panel
+
+**Status:** Fixed in 1981077. At quit nothing is reported and no text is set (not even "": the setter waits for the main thread).
 
 **File:** `internal/services/recentcopy.go:65-79`
 **Issue:** `cleanup` cancels `app.Context()` first. The lookup or download then fails, no later request has been counted, so `Fail` runs and calls `sh.Show()` during shutdown. A cancelled lookup is reported as `invalid_item`. Whether anything shows on screen before the process ends is unproven.
@@ -153,17 +163,23 @@ Unproven, same handler: with the panel last on Favorites, `reshow()` can start l
 
 ### IN-03: After a panel copy overtakes a click, `Copying…` stays until the old lookup returns
 
+**Status:** Fixed in f4b7f17. A panel copy or paste cancels the click and takes `Copying…` down when it is asked.
+
 **File:** `internal/services/recentcopy.go:61-66`
 **Issue:** The UI-SPEC says the text is removed at once. Panel actions raise `latest` but do not cancel the click's context, so on a slow network the text stays beside the icon for as long as the lookup takes.
 **Fix:** The cancel function from CR-01, set at the click rather than in `copyLatest` and called by `claim`, covers this too.
 
 ### IN-04: Menu names keep bidirectional control characters
 
+**Status:** Fixed in a0e2705.
+
 **File:** `internal/services/menu.go:58-72`
 **Issue:** `unicode.IsControl` covers category Cc only. A Klipy or Finer Gifs title, or a saved search, with U+202E reorders the rest of the row, including the time and `· Ad`.
 **Fix:** Also map `unicode.Is(unicode.Bidi_Control, r)` to a space.
 
 ### IN-05: The late-answer case after a failed menu copy is waited around, not tested
+
+**Status:** Fixed in 6d4303d (the held answer) and 5c7c21d (`data: "recents"`, aged pages, request counts).
 
 **File:** `scripts/uat/23-menu-error.js:163-167`
 **Issue:** The script waits for the provider's answer before it sends the failure, with a comment that an answer landing on a library tab resets its selection. cf4833a fixed that, so the comment is wrong. No step holds a provider answer across `panel:copy-error`, and none counts requests for it, so WR-02 passes. The script also sends `panel:show` with `data: null`, whatever Go sends.
