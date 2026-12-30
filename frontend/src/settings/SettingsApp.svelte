@@ -98,7 +98,7 @@
         role="tab"
         id="tab-{p.id}"
         aria-selected={i === active}
-        aria-controls="pane-{p.id}"
+        aria-controls={i === active ? `pane-${p.id}` : undefined}
         tabindex={i === active ? 0 : -1}
         onclick={() => (active = i)}>{p.name}</button
       >
