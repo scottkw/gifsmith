@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"gifsmith/internal/provider"
+	"gifsmith/internal/staging"
 )
 
 // The version 1 fixture has its own structs: a change to the store's types must not change what
@@ -597,4 +598,150 @@ func TestConvertConcurrentFirstLoad(t *testing.T) {
 	}
 	checkSnapshot(t, snap.Favorites, fav)
 	checkSnapshot(t, snap.Recents[10:], rec)
+}
+
+// dryRun converts a copy, made inside work, of the library in from, and returns one line per list.
+// It only reads from. Its lines and errors carry counts and reasons, never a title, ID or address.
+func dryRun(from, work string) (lines []string, err error) {
+	live := func(p string) bool { return strings.Contains(strings.ToLower(p), "application support") }
+	if !filepath.IsAbs(from) {
+		return nil, errors.New("give the folder as an absolute path")
+	}
+	if live(from) {
+		return nil, errors.New("that is inside Application Support: give a copy of the folder")
+	}
+	real, err := filepath.EvalSymlinks(from)
+	if err != nil {
+		return nil, errors.New("no such folder")
+	}
+	if live(real) {
+		return nil, errors.New("that leads into Application Support: give a copy of the folder")
+	}
+	s := &Store{Dir: work, Allow: staging.VendorAllow} // the rule of the real app
+	before := map[string][]Entry{}
+	for _, name := range []string{"favorites", "recents"} {
+		b, err := os.ReadFile(filepath.Join(real, name+".json"))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		var f listFile
+		if err == nil {
+			err = json.Unmarshal(b, &f)
+		}
+		if err == nil {
+			err = s.check(f)
+		}
+		if err == nil {
+			err = os.WriteFile(filepath.Join(work, name+".json"), b, 0o600)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s: unreadable: %w", name, err)
+		}
+		before[name] = f.Items
+	}
+	if u := s.Snapshot().Unreadable; len(u) != 0 {
+		return nil, fmt.Errorf("could not convert %v", u)
+	}
+	again := (&Store{Dir: work, Allow: staging.VendorAllow}).Snapshot() // what is on disk now
+	for _, l := range []struct {
+		name  string
+		after []Entry
+	}{{"favorites", again.Favorites}, {"recents", again.Recents}} {
+		old, ok := before[l.name]
+		if !ok {
+			lines = append(lines, l.name+": not there")
+			continue
+		}
+		count := map[provider.ID]int{}
+		same := len(old) == len(l.after)
+		for i := 0; same && i < len(old); i++ {
+			a, b := old[i], l.after[i]
+			count[b.Gif.Provider]++
+			same = key(a.Gif) == key(b.Gif) && a.At == b.At
+			if same && !idOnly(a.Gif.Provider) {
+				x, _ := json.Marshal(a.Gif)
+				y, _ := json.Marshal(b.Gif)
+				same = string(x) == string(y)
+			}
+		}
+		if !same {
+			return nil, fmt.Errorf("%s: %d before, %d after, NOT the same entries", l.name, len(old), len(l.after))
+		}
+		lines = append(lines, fmt.Sprintf("%s: %d before, %d after (giphy %d, clips %d, klipy %d, finergifs %d), same order",
+			l.name, len(old), len(l.after), count[provider.GIPHY], count[provider.Clips], count[provider.Klipy], count[provider.FinerGifs]))
+	}
+	return lines, nil
+}
+
+// The user's check before the real library is converted: see dryRun. Run it on a copy.
+//
+//	GIFSMITH_LIBRARY_COPY=~/gifsmith-library-backup go test ./internal/library -run TestLibraryCopyDryRun -count=1 -v
+func TestLibraryCopyDryRun(t *testing.T) {
+	from := os.Getenv("GIFSMITH_LIBRARY_COPY")
+	if from == "" {
+		t.Skip("set GIFSMITH_LIBRARY_COPY to a folder holding a copy of the library")
+	}
+	lines, err := dryRun(from, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range lines {
+		t.Log(l)
+	}
+}
+
+// vendorFile is a version 1 list whose addresses the real allowlist accepts.
+func vendorFile(t *testing.T, es []oldEntry) []byte {
+	t.Helper()
+	hosts := map[string]string{"giphy": "media.giphy.com", "clips": "media.giphy.com", "klipy": "static.klipy.com", "finergifs": "media.thefinergifs.club"}
+	es = slices.Clone(es)
+	for i := range es {
+		g := &es[i].Gif
+		for _, f := range []*string{&g.PreviewURL, &g.DownloadURL, &g.PageURL, &g.MediumURL, &g.GifURL} {
+			*f = strings.Replace(*f, host, hosts[g.Provider], 1)
+		}
+	}
+	return oldFile(t, es)
+}
+
+func TestLibraryCopyDryRunOnMadeFolder(t *testing.T) {
+	from := t.TempDir()
+	put(t, from, "favorites.json", vendorFile(t, oldList("fav", 41)))
+	before := state(t, from)
+	stamp, err := os.Stat(filepath.Join(from, "favorites.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines, err := dryRun(from, t.TempDir())
+	want := []string{"favorites: 41 before, 41 after (giphy 11, clips 10, klipy 10, finergifs 10), same order", "recents: not there"}
+	if err != nil || !slices.Equal(lines, want) {
+		t.Fatalf("lines %q, %v; want %q", lines, err, want)
+	}
+	if fi, err := os.Stat(filepath.Join(from, "favorites.json")); err != nil || !fi.ModTime().Equal(stamp.ModTime()) || !reflect.DeepEqual(state(t, from), before) {
+		t.Errorf("the dry run wrote into the folder it was given: %v", names(t, from))
+	}
+
+	// An entry that would make the list unreadable: the reason, and nothing about the entry.
+	es := oldList("secret", 4)
+	es[3] = es[0]
+	put(t, from, "recents.json", vendorFile(t, es))
+	_, err = dryRun(from, t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "recents: unreadable: duplicate item") || strings.Contains(err.Error(), "secret") {
+		t.Errorf("duplicate entry: %v", err)
+	}
+
+	// A made-up folder of that name, never the real one.
+	live := filepath.Join(t.TempDir(), "Application Support", "copy")
+	if err := os.MkdirAll(live, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(live, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{live, link, "relative/folder"} {
+		if lines, err := dryRun(p, t.TempDir()); err == nil {
+			t.Errorf("dryRun(%s) = %q, want it refused", p, lines)
+		}
+	}
 }

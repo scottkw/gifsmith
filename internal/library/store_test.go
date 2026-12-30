@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -532,5 +533,124 @@ func TestSearchesFileUnreadable(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(path); string(b) != string(bad) {
 		t.Errorf("searches.json changed")
+	}
+}
+
+// found is g as the panel sends it after copying a search result.
+func found(p provider.ID, id, query string) provider.Gif {
+	g := gifN(p, id)
+	g.Query = query
+	return g
+}
+
+func TestRecentQuery(t *testing.T) {
+	s := newStore(t)
+	for _, p := range []provider.ID{provider.GIPHY, provider.Clips} {
+		var at int64
+		for _, c := range []struct{ sent, want string }{
+			{"", ""},
+			{" office ", "office"},
+			{"", "office"},
+			{"cat", "cat"},
+			{"x", "cat"},
+			{strings.Repeat("x", 101), "cat"},
+			{"   ", "cat"},
+		} {
+			if err := s.Touch(found(p, "a", c.sent)); err != nil {
+				t.Fatal(err)
+			}
+			e := s.Snapshot().Recents[0]
+			if e.Query != c.want || e.Gif.Query != "" || e.At <= at {
+				t.Errorf("%s, sent %q: query %q (in the gif %q) at %d, want %q newer than %d", p, c.sent, e.Query, e.Gif.Query, e.At, c.want, at)
+			}
+			at = e.At
+		}
+	}
+}
+
+// Klipy and Finer Gifs entries keep their title instead, and Favorites are never named by a search.
+func TestQueryOnlyOnGiphyRecents(t *testing.T) {
+	s := newStore(t)
+	for _, p := range []provider.ID{provider.Klipy, provider.FinerGifs} {
+		if err := s.Touch(found(p, "a", "office")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, p := range []provider.ID{provider.GIPHY, provider.Clips, provider.Klipy, provider.FinerGifs} {
+		if err := s.SetFavorite(found(p, "a", "office"), true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snap := s.Snapshot()
+	for _, e := range append(snap.Recents, snap.Favorites...) {
+		if e.Query != "" || e.Gif.Query != "" {
+			t.Errorf("%s entry has query %q / %q", e.Gif.Provider, e.Query, e.Gif.Query)
+		}
+	}
+	for _, name := range []string{"favorites.json", "recents.json"} {
+		if b := get(t, s.Dir, name); strings.Contains(b, "office\"") || strings.Contains(b, `"query"`) {
+			t.Errorf("%s holds the search text: %s", name, b)
+		}
+	}
+}
+
+func TestRestoredRecentKeepsQuery(t *testing.T) {
+	s := newStore(t)
+	for _, g := range []provider.Gif{found(provider.GIPHY, "c", ""), found(provider.GIPHY, "b", "office"), found(provider.GIPHY, "a", "")} {
+		if err := s.Touch(g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.RemoveRecent(provider.GIPHY, "b"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Undo(); err != nil {
+		t.Fatal(err)
+	}
+	if r := s.Snapshot().Recents; ids(r) != "a,b,c" || r[1].Query != "office" {
+		t.Errorf("recents %s, query %q; want a,b,c with office", ids(r), r[1].Query)
+	}
+}
+
+// GPHY-04: an entry whose details did not load can still be saved and removed.
+func TestIDOnlyGif(t *testing.T) {
+	s := newStore(t)
+	g := provider.Gif{Provider: provider.GIPHY, ID: "a"}
+	if err := s.SetFavorite(g, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Touch(g); err != nil {
+		t.Fatal(err)
+	}
+	for what, step := range []func() error{
+		func() error { return s.SetFavorite(g, false) },
+		s.Undo,
+		func() error { return s.RemoveRecent(provider.GIPHY, "a") },
+		s.Undo,
+	} {
+		if err := step(); err != nil {
+			t.Fatalf("step %d: %v", what, err)
+		}
+	}
+	if snap := s.Snapshot(); ids(snap.Favorites) != "a" || ids(snap.Recents) != "a" {
+		t.Errorf("favorites %q, recents %q; want a and a", ids(snap.Favorites), ids(snap.Recents))
+	}
+}
+
+func TestSnapshotSameAfterRestart(t *testing.T) {
+	s := newStore(t)
+	for i, p := range []provider.ID{provider.GIPHY, provider.Clips, provider.Klipy, provider.FinerGifs} {
+		g := found(p, fmt.Sprint(i), "office")
+		g.IsClip = p == provider.Clips
+		if err := s.Touch(g); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetFavorite(g, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, after := s.Snapshot(), (&Store{Dir: s.Dir, Allow: allow}).Snapshot()
+	if !reflect.DeepEqual(before, after) {
+		t.Errorf("after a restart:\n got %+v\nwant %+v", after, before)
 	}
 }
