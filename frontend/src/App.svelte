@@ -1176,9 +1176,10 @@
     <ActionMenu bind:this={menu} rows={menuRows} {...menuAt} onrun={runAction} onclose={closeMenu} />
   {/if}
 
+  <!-- With filter text ⌘⌫ edits it, so the library's Remove hint is not offered. -->
   <Footer
     {attribution}
-    hints={detail ? 'details' : libTab ? (items[selected] ? 'library' : 'none') : 'provider'}
+    hints={detail ? 'details' : libTab && !items[selected] ? 'none' : libTab && !query ? 'library' : 'provider'}
     primary={shortLabel(primary)}
     secondary={shortLabel(secondary)}
     text={footerCenter}

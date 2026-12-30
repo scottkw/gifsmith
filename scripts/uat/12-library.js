@@ -137,6 +137,7 @@ await recents();
 await input.fill("office");
 await page.locator(".header", { hasText: "Finer Gifs · 2" }).waitFor({ timeout: 5000 });
 if ((await page.locator(".tile").count()) !== 2) fail("office filter tiles");
+if ((await page.locator("footer .hints").innerText()).includes("Remove")) fail("the footer offers ⌘⌫ Remove while ⌘⌫ edits the filter");
 for (const [what, prepare] of [
   ["at the end of the filter", () => {}],
   ["on a selected filter", () => input.evaluate((el) => el.select())],
