@@ -17,14 +17,15 @@ The user can drag any GIF from a provider grid, Favorites or Recents into anothe
 - [Panel] Vanishes as the pointer leaves it, not when the drag starts. A slip released inside does nothing
 - [File name] Same as Download, following "hide file names"
 - [Progress] The existing tile spinner and footer text, no percentage
-- [Go bar] Finder, Messages, Notes and TextEdit must pass. Apple's Mail app is recorded as untested (user, 2026-12-30: "Skip Mail"). Other apps are only recorded. Esc is not required
+- [Go bar] Finder, Messages and TextEdit must pass. Apple's Mail and Notes apps are recorded as untested for drag (user, 2026-12-30: "Skip Mail", "I'm not testing Notes again"). Other apps are only recorded. Esc is not required
 - [No-go] If no setting works, drop drag and go on with the milestone
+
+- [Dragged files] All kept until Gifsmith quits, and cleared at launch. A second drag can then never break an app that reads the first file late, and spike step 8 is not needed
 
 ### Klipy
 - Klipy drags work exactly like GIPHY ones, file retention included (user, 2026-12-29: "operate the same way that Giphy works"). This replaces the prompt Klipy delete in the ROADMAP notes and 06-RESEARCH.md
 
 ### Open until the spike is finished
-- How long dragged files are kept: only the latest, or all until quit (spike step 8)
 - Event and panel settings: the defaults have worked so far (06-SPIKE-RESULTS.md)
 
 </decisions>

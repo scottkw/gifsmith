@@ -266,7 +266,7 @@ Elements: E1 gesture · E2 progress and result text · E3 drag image · E4 panel
 
 **Headless checks** (`platform.Fake`, events in the headless page): 4px threshold; double-click, right-click and ⌃-click unchanged; placeholder does not drag; spinner and texts after a delayed download; copy works after an early release; dropped records Recents and cancelled or released do not; clipboard store untouched; hidden file name.
 
-**Native checks (user only):** the drag itself with Accessibility off, into Finder, Messages, Notes and TextEdit (all four must pass; Apple's Mail app is skipped by the user and recorded as untested, other apps are only recorded); panel leaving and returning, also over full screen; focus after return; drag image; early release on real hardware; click and scroll feel; VoiceOver announcements.
+**Native checks (user only):** the drag itself with Accessibility off, into Finder, Messages and TextEdit (all three must pass; Apple's Mail and Notes apps are skipped by the user and recorded as untested, other apps are only recorded); panel leaving and returning, also over full screen; focus after return; drag image; early release on real hardware; click and scroll feel; VoiceOver announcements.
 
 ---
 
@@ -292,7 +292,7 @@ Elements: E1 gesture · E2 progress and result text · E3 drag image · E4 panel
 10. The File names helper text mentions dragged files.
 11. Download failures reuse the existing texts, ellipsis included.
 
-**Not decided here:** how long dragged files are kept (spike step 8, user). Whatever is chosen must keep a released file long enough for the next drag.
+**Dragged files** are kept until Gifsmith quits (06-CONTEXT.md), so a released file is still there for the next drag.
 
 ---
 

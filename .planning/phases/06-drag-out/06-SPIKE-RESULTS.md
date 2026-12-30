@@ -14,7 +14,8 @@
 | 2 TextEdit, MP4 | Accepted, video with a player overlay | user, log |
 | 2 Web mail in Chrome (optional), GIF and MP4 | Accepted. GIF moves inline, MP4 is an attachment. Chrome was frontmost; the site was not named | user, log |
 | 2 Apple's Mail app | Skipped by the user: untested | user |
-| 2 Finder MP4; Notes | Not run | |
+| 2 Apple's Notes app | Not run as a drag: the log has none. The user declined it ("It worked before"); the Phase 5 test there was a paste | user, log |
+| 2 Finder MP4 | Not run | |
 | 3 to 9 | Not run | |
 
 The no-go conditions (no drag starts, or Finder and Messages both refuse) are ruled out.
