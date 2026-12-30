@@ -111,7 +111,7 @@ Plans:
   1. A small "about N left" note appears for the active provider only at 25 or fewer requests left, in a warning colour at 10 or fewer. Settings shows the estimate for each key.
   2. The estimate survives a relaunch, counts GIPHY and Clips together, disappears for a key shown to have a higher limit, and never blocks a search by itself.
   3. After updating from 1.0.1, the user finds every favorite and recent still there, in the same order. For GIPHY and Clips, the files on disk hold only IDs and Gifsmith's own data.
-  4. Favorites and Recents fetch GIPHY details when needed, up to 100 GIFs per request, and every action then works as before. GIPHY and Clips responses are not reused beyond the results on screen. Klipy and Finer Gifs entries still show without any requests.
+  4. Favorites and Recents fetch GIPHY details when needed, up to 100 GIFs per request, and every action then works as before. GIPHY and Clips responses are never written to disk, and loaded results are reused for at most 10 minutes (user decision, 2026-12-29). Klipy and Finer Gifs entries still show without any requests.
   5. When details can't be fetched (offline, rate limited or removed by GIPHY), the user sees a placeholder with the reason and can retry or remove the entry. Nothing is deleted automatically.
 **Plans:** 6 plans
 Plans:
