@@ -169,3 +169,24 @@ Do these once, on the release build, as part of criterion 3:
 4. ⌘Y opens the preview and → steps; with Reduce Motion on it stands still until ⌘P.
 5. The library command in SESSION-06-07-08.md: two `.v1.bak` files, both counts 0.
 6. Settings > General > Automatic paste > Grant Access… on macOS 27.3: which page opens? It should be "System & App Protection Override". The labels inside macOS suggest it is; nobody has clicked it. The texts were made neutral in 698e0b3.
+
+## Outcomes (audit of 3b350d3, 2026-12-30; read from the code, no test run in the audit)
+
+This table replaces every "Still there" above.
+
+| Findings | Outcome | Where |
+|---|---|---|
+| 04 IN-B02, B03, B04, B06, B07, B09 | Fixed | services/updates.go:101; release-version.sh:19; release.yml:70; darwin/Taskfile.yml:272; verify-release.sh:80; services/settings.go:695 |
+| 04 IN-F01, F02, F04 to F11 | Fixed | uat/15:119-133; uat/18-grid-size.js:74 and uat/19; App.svelte:793; `hasModifier` gone; HotkeyRecorder.svelte:47; HotkeysPane; popover.ts:19; main.ts retry; prefs.ts:46; SettingsApp.svelte:98 |
+| 04 IN-03 to IN-07, IN-09 to IN-11 | Fixed | services/settings.go:682, 539; settings/settings.go:407; HotkeysPane `shown()`; GeneralPane.svelte:13 and `ownStart`; hotkeys.go:160; uat/17 |
+| 04 IN-B01, IN-F03, IN-01, IN-12 | Fixed earlier (table above) | |
+| 04 IN-B05, IN-B08 | Accepted: the finding asks for no change | |
+| 02 IN-01, 02, 05, 06, 08, 10, 11 | Fixed | main.go:121; httpx.go:97; SetupCard.svelte:67; App.svelte:392; clips.go:109 and errors.ts:84; gifs.go:106-115; method gone |
+| 02 IN-03, IN-07 | Fixed earlier (table above) | |
+| 03 IN-01 to 05, IN-07 | Fixed | App.svelte:549, 875, 562; errors.ts:170; staging.go:149; provider.go:54 |
+| 03 IN-06 | Fixed earlier (table above) | |
+| `panel:status`; Disagreement 3 | Gone; fixed | App.svelte:427-430 |
+| 05 IN-03 | Fixed with the 1.1.0 bump | four UAT scripts |
+| 08 W1 | Accepted as a known limit: rare, and the fix is not small | |
+
+04 IN-06 still needs one look on a Mac: after ⌘H with Settings open, do the pollers stop?

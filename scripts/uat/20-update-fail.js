@@ -15,13 +15,13 @@ await B.getByRole("heading", { name: "General" }).waitFor({ timeout: 10000 });
 
 const row = B.locator(".row").filter({ has: B.locator("#updates") });
 await B.getByRole("button", { name: "Check for Updates…", exact: true }).click();
-await row.getByText("Gifsmith 9.9.0 is available. You have 1.0.1.", { exact: true }).waitFor({ timeout: 5000 });
+await row.getByText("Gifsmith 9.9.0 is available. You have 1.1.0.", { exact: true }).waitFor({ timeout: 5000 });
 await B.getByRole("button", { name: "Download and Open…", exact: true }).click();
 const alert = row.locator("[role=alert]");
 await alert.filter({ hasText: "The download didn't pass the signature check, so Gifsmith deleted it. Nothing was opened." }).waitFor({ timeout: 10000 });
 await B.getByRole("button", { name: "Download and Open…", exact: true }).waitFor({ timeout: 3000 });
 if (await row.locator("progress").count()) fail("a progress bar remains after the failure");
-await row.getByText("Gifsmith 9.9.0 is available. You have 1.0.1.", { exact: true }).waitFor({ timeout: 3000 });
+await row.getByText("Gifsmith 9.9.0 is available. You have 1.1.0.", { exact: true }).waitFor({ timeout: 3000 });
 await saveScreenshot(await B.screenshot(), "gifsmith-20-update-fail.png");
 
 // 04 IN-07: events and call results arrive on separate channels, so a manual attempt's own start
@@ -37,7 +37,7 @@ await B.evaluate(`(() => {
   };
 })()`);
 const update = async (state, done = 0) => {
-  const data = { state, current: "1.0.1", latest: "9.9.0", done, total: 100 };
+  const data = { state, current: "1.1.0", latest: "9.9.0", done, total: 100 };
   await B.evaluate(`window._wails.dispatchWailsEvent({ name: "update:status", data: ${JSON.stringify(data)} })`);
   await B.waitForTimeout(100);
 };

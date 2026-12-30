@@ -23,7 +23,7 @@ await B.getByRole("heading", { name: "General" }).waitFor({ timeout: 10000 });
 const row = B.locator(".row").filter({ has: B.locator("#updates") });
 const checkBtn = B.getByRole("button", { name: "Check for Updates…", exact: true });
 await checkBtn.waitFor({ timeout: 5000 });
-const available = "Gifsmith 9.9.0 is available. You have 1.0.1.";
+const available = "Gifsmith 9.9.0 is available. You have 1.1.0.";
 
 await checkBtn.click();
 await row.getByText(available, { exact: true }).waitFor({ timeout: 5000 });

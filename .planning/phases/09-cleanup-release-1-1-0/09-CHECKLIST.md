@@ -1,0 +1,23 @@
+# Hands-on checklist for 1.1.0
+
+For the user, on the signed release build, before it is published. About 12 minutes. Results so far are in `../06-drag-out/SESSION-RESULTS.md`; what passed there on the same code is not repeated.
+
+## A. Update from 1.0.1 (criterion 4)
+
+The user's own Mac already runs the converted library, so this needs a second Mac or macOS account with 1.0.1 and a few favorites.
+
+1. After publishing: Gifsmith 1.0.1 offers 1.1.0. **Download and Open…** opens the DMG.
+2. Replace the app and start it: keys, settings, favorites and recents are still there.
+
+## B. The release build (criterion 3)
+
+1. Hotkey, search, Return, ⌘V in TextEdit: the GIF moves. ⌘Return pastes by itself.
+2. Settings: change and restore the hotkey; "Open Gifsmith at login" matches System Settings.
+3. Klipy: copy one GIF; drag one to the Desktop with "Hide original file names" on. It is named `gifsmith-….gif` and moves.
+4. Menu bar > Recents: click a GIPHY row, then ⌘V; the same with a Klipy row. "Copied" shows beside the icon.
+5. Without Wi-Fi, click a GIPHY row: the panel opens on Recents with "Can't reach GIPHY. Check your connection."
+6. ⌘Y opens the preview, → steps, Esc closes it. With Reduce Motion on it stands still until ⌘P.
+7. Type "wa": a past search is offered, Tab runs it.
+8. Settings > General, permission off: **Grant Access…** opens the page that lists Gifsmith.
+9. Settings open, then ⌘H: CPU use of Gifsmith in Activity Monitor falls to about 0.
+10. The library command in `SESSION-06-07-08.md`: two `.v1.bak` files, both counts 0.

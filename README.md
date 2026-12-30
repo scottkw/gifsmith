@@ -9,7 +9,7 @@ It needs macOS 13 or later on Apple silicon. It is built with Go, [Wails v3](htt
 
 ## Install
 
-1. Download `Gifsmith-1.0.0-arm64.dmg` and `Gifsmith-1.0.0-arm64.dmg.sha256` from the [latest release](https://github.com/scottkw/gifsmith/releases/latest).
+1. Download `Gifsmith-1.1.0-arm64.dmg` and `Gifsmith-1.1.0-arm64.dmg.sha256` from the [latest release](https://github.com/scottkw/gifsmith/releases/latest).
 2. [Verify the download](#verify-the-download).
 3. Open the DMG and drag **Gifsmith** onto **Applications**.
 4. Open Gifsmith from `/Applications`. It is signed with a Developer ID and notarized by Apple, so the only warning is macOS's standard one-time "downloaded from the Internet" prompt. Click **Open**.
@@ -21,10 +21,10 @@ Keep both files in the same folder, for example Downloads:
 
 ```bash
 cd ~/Downloads
-shasum -a 256 -c Gifsmith-1.0.0-arm64.dmg.sha256
+shasum -a 256 -c Gifsmith-1.1.0-arm64.dmg.sha256
 ```
 
-It should print `Gifsmith-1.0.0-arm64.dmg: OK`.
+It should print `Gifsmith-1.1.0-arm64.dmg: OK`.
 
 After you install, run `spctl -a -vv /Applications/Gifsmith.app`. It should report `source=Notarized Developer ID` and `origin=Developer ID Application: Ken Scott (S2K7P43927)`.
 
