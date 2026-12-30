@@ -154,7 +154,30 @@ Plans:
   3. While typing on any provider, the user sees matching past searches as chips, and the requests-left estimate does not change because of them. Tab runs the first one, Enter still acts on the selected GIF, and no chip is ever selected automatically.
   4. The menu bar icon has a Recents submenu, newest first and grouped by provider, that includes a GIF used moments ago. Clicking one copies it without opening the panel or pasting, and confirms it. If the copy fails, the panel opens and shows the error.
   5. Klipy GIFs can be dragged out and copied from the Recents submenu exactly like GIPHY ones.
-**Plans**: TBD
+**Plans**: 7 plans
+Plans:
+**Wave 1** *(needs neither Phase 6 nor 7)*
+
+- [ ] 08-01-PLAN.md — Past searches as chips while typing, Tab runs the first one
+- [ ] 08-02-PLAN.md — Recents submenu and menu bar text, from injected data
+
+**Wave 2** *(after 08-01; needs neither Phase 6 nor 7)*
+
+- [ ] 08-03-PLAN.md — ⌘Y preview: stepping, actions, position
+
+**Wave 3** *(after 08-03; needs neither Phase 6 nor 7)*
+
+- [ ] 08-04-PLAN.md — Preview loading and failure, Clips video, Reduce Motion with Play
+
+**Wave 4** *(needs Phase 7 merged: 07-01 to 07-05)*
+
+- [ ] 08-05-PLAN.md — Real recents in the menu, copy with one click
+- [ ] 08-06-PLAN.md — Failed menu copy in the panel, preview of entries without details
+
+**Wave 5** *(after 07-06; Phase 6 for the drag step)*
+
+- [ ] 08-07-PLAN.md — Full regression, then the user's session, about 10 minutes
+
 **UI hint**: yes
 
 **Native checks by the user**: Some. The Recents submenu (criterion 4) and Klipy drag and menu copy (criterion 5). Preview and suggestions can be verified in the browser.
