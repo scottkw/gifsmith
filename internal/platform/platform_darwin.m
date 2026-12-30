@@ -4,6 +4,7 @@
 #import <Cocoa/Cocoa.h>
 #import <Carbon/Carbon.h>
 #import <ApplicationServices/ApplicationServices.h>
+#import <ServiceManagement/ServiceManagement.h>
 #include <string.h>
 #include "platform_darwin.h"
 
@@ -129,6 +130,15 @@ int gsAXTrusted(int prompt) {
         trusted = AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)o) ? 1 : 0;
     }
     return trusted;
+}
+
+// A status read only: it registers and changes nothing.
+int gsLoginItemNeedsApproval(void) {
+    int needs = 0;
+    @autoreleasepool {
+        needs = SMAppService.mainAppService.status == SMAppServiceStatusRequiresApproval ? 1 : 0;
+    }
+    return needs;
 }
 
 // Key that types 'v' while ⌘ is held, so "Dvorak – QWERTY ⌘" resolves to the QWERTY key.

@@ -23,6 +23,8 @@ type Fake struct {
 	ActivateSetsFrontmost bool
 	// Lang and Region are what SystemLocale reports ("" = none, as in the server build).
 	Lang, Region string
+	// NeedsApproval is what LoginItemNeedsApproval reports.
+	NeedsApproval bool
 }
 
 func (f *Fake) Note(s string) {
@@ -78,6 +80,9 @@ func (f *Fake) OpenAccessibilitySettings() error {
 	f.Note("OpenAccessibilitySettings")
 	return nil
 }
+
+// LoginItemNeedsApproval is a status read, so it is not noted in Calls.
+func (f *Fake) LoginItemNeedsApproval() bool { return f.NeedsApproval }
 
 func (f *Fake) RevealFile(path string) error {
 	f.Note("RevealFile:" + path)

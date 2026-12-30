@@ -4,7 +4,7 @@ package platform
 
 /*
 #cgo CFLAGS: -x objective-c -mmacosx-version-min=13.0
-#cgo LDFLAGS: -framework Cocoa -framework Carbon -framework ApplicationServices
+#cgo LDFLAGS: -framework Cocoa -framework Carbon -framework ApplicationServices -framework ServiceManagement
 #include <stdlib.h>
 #include "platform_darwin.h"
 */
@@ -75,6 +75,8 @@ func (darwin) ActivateApp(pid int) error {
 	}
 	return nil
 }
+
+func (darwin) LoginItemNeedsApproval() bool { return C.gsLoginItemNeedsApproval() == 1 }
 
 func (darwin) AccessibilityTrusted(prompt bool) bool {
 	p := C.int(0)

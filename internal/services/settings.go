@@ -48,6 +48,8 @@ type SettingsService struct {
 	mu     sync.Mutex // serializes SaveKey, TestKey and RemoveKey end to end: the Keychain ends in the last call's state
 	hkMu   sync.Mutex // serializes SetHotkey: the Store ends with what is registered
 	emitMu sync.Mutex // orders settings:changed events (changed)
+	// loginMu serializes login item changes and status reads, so a read never sees a half-done change.
+	loginMu sync.Mutex
 }
 
 // validKey bounds what a key may contain: Klipy puts it in a URL path, GIPHY in a query.
@@ -509,6 +511,8 @@ func (s *SettingsService) SetLastProvider(ctx context.Context, p string) error {
 
 // SetLaunchAtLogin registers or removes the login item now and persists the choice for ApplyStartup.
 func (s *SettingsService) SetLaunchAtLogin(ctx context.Context, on bool) (Snapshot, error) {
+	s.loginMu.Lock()
+	defer s.loginMu.Unlock()
 	if on {
 		// A copy run from the DMG or a translocated path would register a login item that goes away.
 		exe, err := s.Executable()
@@ -522,7 +526,21 @@ func (s *SettingsService) SetLaunchAtLogin(ctx context.Context, on bool) (Snapsh
 		op, apply, undo = "enable", s.Autostart.Enable, s.Autostart.Disable
 	}
 	was, wasErr := s.Autostart.IsEnabled()
-	if err := apply(); err != nil {
+	applyErr := apply()
+	// An item the user switched off in System Settings stays off, whether register fails or not.
+	// Not disabled here: that would remove the entry the user has to turn on.
+	if on {
+		off := s.Platform.LoginItemNeedsApproval()
+		if !off && applyErr == nil {
+			enabled, err := s.Autostart.IsEnabled()
+			off = err == nil && !enabled
+		}
+		if off {
+			log.Printf("autostart: the login item is switched off in System Settings")
+			return s.Snapshot(ctx), errLoginItemOff
+		}
+	}
+	if applyErr != nil {
 		log.Printf("autostart: %s failed", op)
 		return s.Snapshot(ctx), errAutostartFailed
 	}
@@ -538,6 +556,13 @@ func (s *SettingsService) SetLaunchAtLogin(ctx context.Context, on bool) (Snapsh
 		return s.snapshotOf(p), werr
 	}
 	return s.changed(), nil
+}
+
+// LoginItemStatus is whether macOS has the login item on.
+func (s *SettingsService) LoginItemStatus(ctx context.Context) (bool, error) {
+	s.loginMu.Lock()
+	defer s.loginMu.Unlock()
+	return s.Autostart.IsEnabled()
 }
 
 // ApplyStartup runs once at launch: when the pref is on and the OS reports the login item off,

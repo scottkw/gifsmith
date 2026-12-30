@@ -637,7 +637,9 @@ type fakeAutostart struct {
 	mu                    sync.Mutex
 	enabled               bool
 	enableErr, disableErr error
+	statusErr             error
 	enables, disables     int
+	enableLeavesOff       bool // Enable succeeds but macOS keeps the item off
 }
 
 func (a *fakeAutostart) Enable() error {
@@ -647,7 +649,7 @@ func (a *fakeAutostart) Enable() error {
 	if a.enableErr != nil {
 		return a.enableErr
 	}
-	a.enabled = true
+	a.enabled = !a.enableLeavesOff
 	return nil
 }
 
@@ -665,7 +667,7 @@ func (a *fakeAutostart) Disable() error {
 func (a *fakeAutostart) IsEnabled() (bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.enabled, nil
+	return a.enabled, a.statusErr
 }
 
 func TestSetLaunchAtLogin(t *testing.T) {
@@ -735,6 +737,67 @@ func TestSetLaunchAtLoginFailures(t *testing.T) {
 	as.disableErr = errors.New("boom")
 	_, err = f.svc.SetLaunchAtLogin(ctx, false)
 	wantSettingsErr(t, err, "autostart_failed")
+}
+
+// macOS keeps an item the user switched off in System Settings off, whether register succeeds or fails.
+func TestSetLaunchAtLoginSwitchedOff(t *testing.T) {
+	denied := errors.New("smappservice: /Applications/Gifsmith.app denied")
+	for _, tc := range []struct {
+		name          string
+		enableErr     error
+		needsApproval bool
+		wantKind      string
+	}{
+		{"register succeeds, item stays off", nil, false, "login_item_off"},
+		{"register succeeds, needs approval", nil, true, "login_item_off"},
+		{"register fails, needs approval", denied, true, "login_item_off"},
+		{"register fails for another reason", denied, false, "autostart_failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSettings(t, "")
+			as := f.svc.Autostart.(*fakeAutostart)
+			as.enableErr, as.enableLeavesOff = tc.enableErr, true
+			f.svc.Platform.(*platform.Fake).NeedsApproval = tc.needsApproval
+			snap, err := f.svc.SetLaunchAtLogin(context.Background(), true)
+			wantSettingsErr(t, err, tc.wantKind)
+			// Disable would remove the entry the user has to turn on.
+			if snap.LaunchAtLogin || f.svc.Store.Get().LaunchAtLogin || len(*f.events) != 0 || as.disables != 0 {
+				t.Errorf("snap %v, pref %v, events %v, disables %d; want all unchanged", snap.LaunchAtLogin, f.svc.Store.Get().LaunchAtLogin, *f.events, as.disables)
+			}
+		})
+	}
+}
+
+func TestSetLaunchAtLoginOffIgnoresNeedsApproval(t *testing.T) {
+	f := newSettings(t, "")
+	as := f.svc.Autostart.(*fakeAutostart)
+	f.svc.Platform.(*platform.Fake).NeedsApproval = true
+	as.enabled = true
+	if _, err := f.svc.Store.Update(func(p *settings.Prefs) error { p.LaunchAtLogin = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.SetLaunchAtLogin(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	if as.enabled || as.disables != 1 || f.svc.Store.Get().LaunchAtLogin || len(*f.events) != 1 {
+		t.Errorf("OS %v, disables %d, pref %v, events %v; want off, saved and sent", as.enabled, as.disables, f.svc.Store.Get().LaunchAtLogin, *f.events)
+	}
+}
+
+func TestLoginItemStatus(t *testing.T) {
+	f := newSettings(t, "")
+	ctx := context.Background()
+	as := f.svc.Autostart.(*fakeAutostart)
+	for _, want := range []bool{true, false} {
+		as.enabled = want
+		if on, err := f.svc.LoginItemStatus(ctx); err != nil || on != want {
+			t.Errorf("LoginItemStatus = %v, %v; want %v", on, err, want)
+		}
+	}
+	as.statusErr = errors.New("boom")
+	if _, err := f.svc.LoginItemStatus(ctx); !errors.Is(err, as.statusErr) {
+		t.Errorf("err = %v, want the read error", err)
+	}
 }
 
 // readOnlyDir makes every settings write in dir fail (the file stays readable) until the test ends.

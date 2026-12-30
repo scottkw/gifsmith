@@ -73,6 +73,7 @@ var settingsText = map[string]string{
 	"prefs_reset_failed":     "couldn't move the settings file aside",
 	"autostart_failed":       "could not change Open at login",
 	"not_in_applications":    "Gifsmith is not in the Applications folder",
+	"login_item_off":         "macOS has this login item switched off",
 	"keychain_delete_failed": "couldn't remove the key from the macOS Keychain",
 	// Slot names the other slot holding the combo.
 	"hotkey_duplicate":            "this shortcut is already used by another Gifsmith hotkey",
@@ -109,6 +110,7 @@ var (
 	errPrefsResetFailed  = &SettingsError{Kind: "prefs_reset_failed"}
 	errAutostartFailed   = &SettingsError{Kind: "autostart_failed"}
 	errNotInApplications = &SettingsError{Kind: "not_in_applications"}
+	errLoginItemOff      = &SettingsError{Kind: "login_item_off"}
 	errKeychainDelete    = &SettingsError{Kind: "keychain_delete_failed"}
 	errPickerFailed      = &SettingsError{Kind: "picker_failed"}
 )
