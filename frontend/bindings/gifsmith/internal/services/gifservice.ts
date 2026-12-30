@@ -41,7 +41,7 @@ export function Details(p: string, ids: string[] | null): $CancellablePromise<se
 
 /**
  * Providers reports the four fixed slots; clips is the Clips probe state
- * (no_key, checking, enabled, disabled or unknown).
+ * (no_key, checking, enabled, disabled or unknown) and clipsSpent says it cannot be re-checked.
  */
 export function Providers(): $CancellablePromise<$models.ProviderStatus[] | null> {
     return $Call.ByID(727355388);

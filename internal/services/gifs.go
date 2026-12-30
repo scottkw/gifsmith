@@ -31,20 +31,21 @@ type ProviderStatus struct {
 	ID         string `json:"id"`
 	Configured bool   `json:"configured"`
 	Clips      string `json:"clips"`
-	ClipsSpent bool   `json:"clipsSpent"`
+	// ClipsSpent: the Clips result is unknown and its one re-check is used up (the same in every row).
+	ClipsSpent bool `json:"clipsSpent"`
 }
 
 // Providers reports the four fixed slots; clips is the Clips probe state
-// (no_key, checking, enabled, disabled or unknown).
+// (no_key, checking, enabled, disabled or unknown) and clipsSpent says it cannot be re-checked.
 func (s *GifService) Providers(ctx context.Context) []ProviderStatus {
 	_, giphy := s.Keys.Get(provider.GIPHY)
 	_, klipy := s.Keys.Get(provider.Klipy)
-	clips := string(s.Clips.State())
+	clips, spent := string(s.Clips.State()), s.Clips.Spent()
 	return []ProviderStatus{
-		{ID: string(provider.GIPHY), Configured: giphy, Clips: clips},
-		{ID: string(provider.Clips), Configured: giphy, Clips: clips},
-		{ID: string(provider.Klipy), Configured: klipy, Clips: clips},
-		{ID: string(provider.FinerGifs), Configured: true, Clips: clips},
+		{ID: string(provider.GIPHY), Configured: giphy, Clips: clips, ClipsSpent: spent},
+		{ID: string(provider.Clips), Configured: giphy, Clips: clips, ClipsSpent: spent},
+		{ID: string(provider.Klipy), Configured: klipy, Clips: clips, ClipsSpent: spent},
+		{ID: string(provider.FinerGifs), Configured: true, Clips: clips, ClipsSpent: spent},
 	}
 }
 
@@ -65,7 +66,8 @@ func (s *GifService) Trending(ctx context.Context, p, cursor string) (provider.P
 }
 
 // call refuses Clips until its probe passed, and lets the first GIPHY GIFs
-// success start the launch's Clips probe (the key is now proven on GIFs).
+// success start the launch's Clips probe (the key is now proven on GIFs). Go keeps no GIPHY page, so
+// that success is always the vendor's answer to this key, never a cached one (02 IN-10).
 func (s *GifService) call(ctx context.Context, op, p string, get func(provider.ID) (provider.Page, error)) (provider.Page, error) {
 	id, err := parse(p)
 	if err != nil {
@@ -86,7 +88,8 @@ func (s *GifService) call(ctx context.Context, op, p string, get func(provider.I
 	return page, err
 }
 
-// markRejected makes the Keys pane show Rejected, as the panel does, when err says the vendor refused the key.
+// markRejected makes the Keys pane show Rejected, as the panel does, when err says the vendor refused
+// the key. A refused GIPHY key no longer counts as proven for the Clips probe.
 func (s *GifService) markRejected(err error) {
 	var pe *provider.Error
 	if !errors.As(err, &pe) || pe.Kind != provider.KeyRejected {
@@ -97,6 +100,9 @@ func (s *GifService) markRejected(err error) {
 		kp = provider.GIPHY // Clips use the GIPHY key
 	}
 	s.Keys.MarkRejected(kp)
+	if kp == provider.GIPHY {
+		s.Clips.Unprove()
+	}
 }
 
 // Details looks up 1 to 100 saved GIPHY or Clips IDs (search.Found). Go code may call it too. It needs

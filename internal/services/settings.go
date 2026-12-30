@@ -175,6 +175,9 @@ func (s *SettingsService) TestKey(ctx context.Context, p string) error {
 		log.Printf("key test for %s: %s", id, kindOf(err))
 		if kindOf(err) == string(provider.KeyRejected) {
 			s.Keys.MarkRejected(id)
+			if id == provider.GIPHY {
+				s.Clips.Unprove()
+			}
 			s.emit("providers:changed")
 		}
 		return err

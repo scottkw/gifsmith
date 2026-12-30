@@ -45,6 +45,11 @@ export interface ProviderStatus {
     "id": string;
     "configured": boolean;
     "clips": string;
+
+    /**
+     * ClipsSpent: the Clips result is unknown and its one re-check is used up (the same in every row).
+     */
+    "clipsSpent": boolean;
 }
 
 export interface Result {
