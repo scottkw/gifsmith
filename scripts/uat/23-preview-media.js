@@ -197,6 +197,7 @@ await late("giphy-7.gif", 700);
 await goTo(5);
 await open();
 await input.press("ArrowRight");
+await shows([["IMG", "", "GIPHY moment 7"]], "the broken small GIF is taken away while the full one loads");
 await shows([["IMG", "giphy-7.gif", "GIPHY moment 7"]], "failed small GIF");
 await until("getComputedStyle(document.querySelector('[aria-label=Preview] img')).opacity === '1'", "the full GIF stayed hidden");
 same((await region.innerText()).trim(), "", "message for a failed small GIF");
