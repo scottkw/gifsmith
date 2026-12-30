@@ -242,9 +242,14 @@
   });
 
   const byId = (list: ProviderStatus[]) => Object.fromEntries(list.map((p) => [p.id, p]));
+  // One retry: without statuses the panel stays blank (02 IN-06).
+  // shortcut: a bridge that fails twice still leaves it blank; add a message with Try Again if that is ever seen.
+  const fetchProviders = () => providers().catch(providers);
   async function refreshProviders() {
     const before = clipsState;
-    statuses = byId(await providers());
+    const list = await fetchProviders().catch(() => null);
+    if (!list) return; // keep what is shown; the next providers:changed reads again
+    statuses = byId(list);
     // IN-04: Clips just became enabled, so an error stored before (e.g. GIPHY offline at boot) is stale.
     // Only on enabled: clearing on 'unknown' would re-probe after every failed probe.
     if (clipsEnabled && clipsState !== before && states.clips.status === 'error') setResults('clips', null, null);
@@ -315,7 +320,7 @@
       if (wasVisible && libTab === tab) hide();
       else switchLib(tab);
     });
-    const [list, last] = await Promise.all([providers(), lastProvider()]);
+    const [list, last] = await Promise.all([fetchProviders(), lastProvider().catch(() => '')]); // '' = GIPHY
     const st = byId(list);
     // Persisted slot; first run (or Clips without a GIPHY key) opens on GIPHY. Set with statuses in one step.
     active = SLOTS.some((s) => s.id === last) && !(last === 'clips' && !st.giphy?.configured) ? (last as SlotId) : 'giphy';
