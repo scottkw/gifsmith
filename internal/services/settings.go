@@ -43,11 +43,12 @@ type SettingsService struct {
 	// The only source of a download folder: no bound method takes a path from the webview.
 	PickFolder       func(start string) (string, error)
 	DefaultDownloads string // ~/Downloads (bin/uat-downloads in the UAT build)
-	KlipyFileActions bool   // main sets it from KlipyFileActionsCleared; never a pref
 
 	mu     sync.Mutex // serializes SaveKey, TestKey and RemoveKey end to end: the Keychain ends in the last call's state
-	hkMu   sync.Mutex // serializes SetHotkey: the Store ends with what is registered
+	hkMu   sync.Mutex // serializes SetHotkey, Suspend and Resume: the Store ends with what is registered
 	emitMu sync.Mutex // orders settings:changed events (changed)
+	// loginMu serializes login item changes and status reads, so a read never sees a half-done change.
+	loginMu sync.Mutex
 }
 
 // validKey bounds what a key may contain: Klipy puts it in a URL path, GIPHY in a query.
@@ -260,13 +261,12 @@ type Snapshot struct {
 	DownloadDirDefault bool   `json:"downloadDirDefault"`
 	DownloadDirMissing bool   `json:"downloadDirMissing"`
 	HideFilenames      bool   `json:"hideFilenames"`
-	PrimaryAction      string `json:"primaryAction"`    // resolved: never ""
-	SecondaryAction    string `json:"secondaryAction"`  // resolved: never ""
-	GridSearch         string `json:"gridSearch"`       // resolved: never ""
-	GridTrending       string `json:"gridTrending"`     // resolved: never ""
-	KlipyFileActions   bool   `json:"klipyFileActions"` // read-only: KlipyFileActionsCleared
-	UpdateCheck        bool   `json:"updateCheck"`      // automatic update checks on (= !UpdateCheckOff)
-	Version            string `json:"version"`          // services.Version, shown in About
+	PrimaryAction      string `json:"primaryAction"`   // resolved: never ""
+	SecondaryAction    string `json:"secondaryAction"` // resolved: never ""
+	GridSearch         string `json:"gridSearch"`      // resolved: never ""
+	GridTrending       string `json:"gridTrending"`    // resolved: never ""
+	UpdateCheck        bool   `json:"updateCheck"`     // automatic update checks on (= !UpdateCheckOff)
+	Version            string `json:"version"`         // services.Version, shown in About
 	// settings.json exists but could not be read: running on defaults, no change is saved (General
 	// offers ResetSettings).
 	SettingsUnreadable bool `json:"settingsUnreadable"`
@@ -362,7 +362,7 @@ func (s *SettingsService) snapshotOf(p settings.Prefs) Snapshot {
 		DownloadDir: dir, DownloadDirName: filepath.Base(dir), DownloadDirDefault: p.DownloadDir == "",
 		DownloadDirMissing: statErr != nil || !fi.IsDir(), HideFilenames: p.HideFilenames,
 		PrimaryAction: cmp.Or(p.PrimaryAction, settings.DefaultPrimary), SecondaryAction: cmp.Or(p.SecondaryAction, settings.DefaultSecondary),
-		GridSearch: cmp.Or(p.GridSearch, "medium"), GridTrending: cmp.Or(p.GridTrending, "medium"), KlipyFileActions: s.KlipyFileActions,
+		GridSearch: cmp.Or(p.GridSearch, "medium"), GridTrending: cmp.Or(p.GridTrending, "medium"),
 		UpdateCheck: !p.UpdateCheckOff, Version: Version, SettingsUnreadable: s.Store.Unreadable()}
 }
 
@@ -509,6 +509,8 @@ func (s *SettingsService) SetLastProvider(ctx context.Context, p string) error {
 
 // SetLaunchAtLogin registers or removes the login item now and persists the choice for ApplyStartup.
 func (s *SettingsService) SetLaunchAtLogin(ctx context.Context, on bool) (Snapshot, error) {
+	s.loginMu.Lock()
+	defer s.loginMu.Unlock()
 	if on {
 		// A copy run from the DMG or a translocated path would register a login item that goes away.
 		exe, err := s.Executable()
@@ -517,12 +519,36 @@ func (s *SettingsService) SetLaunchAtLogin(ctx context.Context, on bool) (Snapsh
 			return s.Snapshot(ctx), errNotInApplications
 		}
 	}
+	// A no-op write first: with settings.json unreadable the login item is not touched, and a file
+	// repaired since launch is picked up here.
+	if _, err := s.Store.Update(func(*settings.Prefs) error { return errUnchanged }); !errors.Is(err, errUnchanged) {
+		return s.Snapshot(ctx), writeFailed("launchAtLogin", err)
+	}
 	op, apply, undo := "disable", s.Autostart.Disable, s.Autostart.Enable
 	if on {
 		op, apply, undo = "enable", s.Autostart.Enable, s.Autostart.Disable
 	}
 	was, wasErr := s.Autostart.IsEnabled()
-	if err := apply(); err != nil {
+	applyErr := apply()
+	// An item the user switched off in System Settings stays off, whether register fails or not.
+	// Not disabled here: that would remove the entry the user has to turn on.
+	if on {
+		off := s.Platform.LoginItemNeedsApproval()
+		if !off && applyErr == nil {
+			enabled, err := s.Autostart.IsEnabled()
+			off = err == nil && !enabled
+		}
+		if off {
+			log.Printf("autostart: the login item is switched off in System Settings")
+			// The user asked for it: keep that, for a launch after the item is allowed again. No
+			// settings:changed, the snapshot shows the OS state and an event changes nothing in it.
+			if _, err := s.Store.Update(func(p *settings.Prefs) error { p.LaunchAtLogin = true; return nil }); err != nil {
+				_ = writeFailed("launchAtLogin", err) // logs; the switched-off message is the one to show
+			}
+			return s.Snapshot(ctx), errLoginItemOff
+		}
+	}
+	if applyErr != nil {
 		log.Printf("autostart: %s failed", op)
 		return s.Snapshot(ctx), errAutostartFailed
 	}
@@ -530,7 +556,9 @@ func (s *SettingsService) SetLaunchAtLogin(ctx context.Context, on bool) (Snapsh
 	if err != nil {
 		werr := writeFailed("launchAtLogin", err)
 		// Put the login item back, so a reported failure means nothing changed (as SetHotkey).
-		if wasErr != nil || was != on {
+		if wasErr != nil {
+			log.Printf("autostart: not rolled back, the earlier state is unknown")
+		} else if was != on {
 			if err := undo(); err != nil {
 				log.Printf("autostart: rollback after the failed write failed")
 			}
@@ -540,9 +568,15 @@ func (s *SettingsService) SetLaunchAtLogin(ctx context.Context, on bool) (Snapsh
 	return s.changed(), nil
 }
 
+// LoginItemStatus is whether macOS has the login item on.
+func (s *SettingsService) LoginItemStatus(ctx context.Context) (bool, error) {
+	s.loginMu.Lock()
+	defer s.loginMu.Unlock()
+	return s.Autostart.IsEnabled()
+}
+
 // ApplyStartup runs once at launch: when the pref is on and the OS reports the login item off,
-// register it again. It never disables. Risk (A4): IsEnabled also reports "off" for an item the user
-// switched off in System Settings, so this re-registers it; verify natively what register does then.
+// register it again, unless the user switched it off in System Settings. It never disables.
 func (s *SettingsService) ApplyStartup() {
 	if !s.Store.Get().LaunchAtLogin {
 		return
@@ -553,6 +587,8 @@ func (s *SettingsService) ApplyStartup() {
 		log.Printf("autostart: status failed at startup")
 	case on:
 		log.Printf("autostart: login item registered")
+	case s.Platform.LoginItemNeedsApproval():
+		log.Printf("autostart: switched off in System Settings, left alone")
 	default:
 		if err := s.Autostart.Enable(); err != nil {
 			log.Printf("autostart: re-enable at startup failed")
@@ -574,7 +610,7 @@ func (s *SettingsService) SetHotkey(ctx context.Context, slot, accel string) (Sn
 	s.hkMu.Lock()
 	defer s.hkMu.Unlock()
 	s.Hotkeys.Resume()
-	was := s.Hotkeys.Bindings()
+	was, wasFailed := s.Hotkeys.State()
 	if err := s.Hotkeys.Bind(slot, accel); err != nil {
 		if s.Hotkeys.Bindings() != was { // the old combo did not come back either: the slot is unbound now
 			if slot == "open" && s.OnOpenHotkey != nil {
@@ -615,16 +651,10 @@ func (s *SettingsService) SetHotkey(ctx context.Context, slot, accel string) (Sn
 			return s.snapshotOf(p), nil
 		} // the stored combo registered now (it had failed at launch): update the tray and webviews
 	case errors.As(err, &dup):
-		if err := s.Hotkeys.Revert(slot, *slotOf(&was, slot)); err != nil { // registered = stored again
-			log.Printf("hotkey rollback failed: %s", slot)
-		}
-		return s.snapshotOf(p), dup
+		return s.revertHotkey(ctx, slot, was, wasFailed), dup
 	case err != nil:
 		werr := writeFailed("hotkeys."+slot, err)
-		if err := s.Hotkeys.Revert(slot, *slotOf(&was, slot)); err != nil { // registered = stored again
-			log.Printf("hotkey rollback failed: %s", slot)
-		}
-		return s.snapshotOf(p), werr
+		return s.revertHotkey(ctx, slot, was, wasFailed), werr
 	}
 	if slot == "open" && s.OnOpenHotkey != nil {
 		s.OnOpenHotkey(c)
@@ -632,11 +662,32 @@ func (s *SettingsService) SetHotkey(ctx context.Context, slot, accel string) (Sn
 	return s.changed(), nil
 }
 
+// revertHotkey undoes a Bind the Store refused, so registered = stored again. If macOS refuses that,
+// they differ and the tray and webviews are told.
+func (s *SettingsService) revertHotkey(ctx context.Context, slot string, was, wasFailed settings.Hotkeys) Snapshot {
+	if err := s.Hotkeys.Revert(slot, *slotOf(&was, slot), *slotOf(&wasFailed, slot)); err != nil {
+		log.Printf("hotkey rollback failed: %s", slot)
+		if slot == "open" && s.OnOpenHotkey != nil {
+			s.OnOpenHotkey(s.Hotkeys.Bindings().Open)
+		}
+		return s.changed()
+	}
+	return s.Snapshot(ctx)
+}
+
 // SuspendHotkeys unregisters every Gifsmith hotkey while a recorder is capturing keys.
-func (s *SettingsService) SuspendHotkeys(ctx context.Context) { s.Hotkeys.Suspend() }
+func (s *SettingsService) SuspendHotkeys(ctx context.Context) {
+	s.hkMu.Lock() // never between SetHotkey's Resume and Bind
+	defer s.hkMu.Unlock()
+	s.Hotkeys.Suspend()
+}
 
 // ResumeHotkeys registers them again; also called when the Settings window hides or loses focus.
-func (s *SettingsService) ResumeHotkeys(ctx context.Context) { s.Hotkeys.Resume() }
+func (s *SettingsService) ResumeHotkeys(ctx context.Context) {
+	s.hkMu.Lock()
+	defer s.hkMu.Unlock()
+	s.Hotkeys.Resume()
+}
 
 // TestHotkey makes slot's next press within 5 s emit hotkey:test {slot}.
 func (s *SettingsService) TestHotkey(ctx context.Context, slot string) error {

@@ -2,15 +2,20 @@
 gsd_state_version: "1.0"
 milestone: v1.1
 milestone_name: Drag & Discover
+current_phase: 06
+current_phase_name: Drag-Out
 status: planning
-last_updated: "2026-12-29T23:42:20.000Z"
-last_activity: 2026-12-29
+stopped_at: Phase 5 complete, ready to plan Phase 06
+last_updated: "2026-12-30T15:22:07.020Z"
+last_activity: 2026-12-30
+last_activity_desc: Phase 5 complete, transitioned to Phase 06
+state_head: 1e04bee2e00464e89a3ccc7b11d15a952ed211af
 progress:
   total_phases: 5
-  completed_phases: 0
-  total_plans: 0
-  completed_plans: 0
-  percent: 0
+  completed_phases: 1
+  total_plans: 20
+  completed_plans: 7
+  percent: 20
 ---
 
 # Project State
@@ -20,21 +25,21 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-29)
 
 **Core value:** Hotkey → type → Enter puts the right GIF on the clipboard (or into the frontmost app) in seconds, without Raycast.
-**Current focus:** Phase 5: Stable Base & Klipy File Actions (milestone v1.1 Drag & Discover, Phases 5–9)
+**Current focus:** Phase 05 — Stable Base & Klipy File Actions
 
 ## Current Position
 
-Phase: 5 of 9 (Stable Base & Klipy File Actions)
-Plan: Not planned yet
+Phase: 06 — Drag-Out
+Plan: Not started
 Status: Ready to plan
-Last activity: 2026-12-29 — v1.1 roadmap created (5 phases, 30 of 30 requirements mapped)
+Last activity: 2026-12-30 — Phase 5 complete, transitioned to Phase 06
 
-Progress: [░░░░░░░░░░] 0%
+Progress: [██░░░░░░░░] 20%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 26
+- Total plans completed: 33
 - Average duration: - min
 - Total execution time: 0.0 hours
 
@@ -46,6 +51,7 @@ Progress: [░░░░░░░░░░] 0%
 | 2 | 6 | - | - |
 | 3 | 8 | - | - |
 | 4 | 8 | - | - |
+| 5 | 7 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: -
@@ -82,6 +88,9 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 04 P05 | 12 min | 4 tasks | 27 files |
 | Phase 4 P06 | 25min | 3 tasks | 3 files |
 | Phase 04 P08 | 91min | 3 tasks | 9 files |
+| Phase 05 P01 | 9 min | 2 tasks | 12 files |
+| Phase 05 P02 | 11 min | 2 tasks | 7 files |
+| Phase 05 P03 | 22 min | 2 tasks | 14 files |
 
 ## Accumulated Context
 
@@ -183,6 +192,12 @@ Recent decisions affecting current work:
 - [v1.1 Roadmap]: Info findings still open from the Phase 2 and 3 reviews (up to 16) are added to Phase 9 as FIXS-05 (user, 2026-12-29)
 - [v1.1 Roadmap]: Suggestions come only from local past searches; no provider suggestion endpoints
 - [v1.1 Roadmap]: Drag starts with a user-run go/no-go spike as the first plan of Phase 6. HideOnFocusLost stays on; a WindowLostFocus RegisterHook cancels it only during a drag (checked in beta.30 source, re-check on 3.2.0)
+- [Phase 05]: 05-01: Wails v3.2.0 pinned (go 1.26.0, toolchain go1.27.5) in one commit, dfed2b6; this replaces the beta.30 pin
+- [Phase 05]: 05-01: tray keeps two Open Gifsmith items toggled with SetHidden, because RemoveAccelerator crashes Wails 3.2.0 (wailsapp/wails#6893); wails3 3.2.0 writes its version to stderr
+- [Phase 05]: 05-02: a cancelled GifService call returns an empty page and nil; the panel also ignores the runtime's CancelledRejectionError, because the Go half alone clears only one of three cancel orderings
+- [Phase 05]: 05-02: the panel re-reads settings on panel:show, guarded by a settings:changed counter, so the setup card names the Open hotkey registered at launch
+- [Phase 05]: 05-03: a turn-on that macOS leaves off returns login_item_off, saves nothing and never calls Disable
+- [Phase 05]: 05-03: the login status read is dropped if settings:changed or an Open at login click overtook it; this also fixes 04-REVIEW IN-01
 
 ### Pending Todos
 
@@ -223,8 +238,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-29T23:42:20.000Z
-Stopped at: v1.1 roadmap approved; Phase 5 not started
+Last session: 2026-12-30T02:01:23.644Z
+Stopped at: Phase 5 complete, ready to plan Phase 06
 Resume file: None
 
 ## Operator Next Steps

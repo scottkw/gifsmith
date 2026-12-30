@@ -39,6 +39,8 @@ type Platform interface {
 	// OpenAccessibilitySettings opens the Accessibility app-permission list
 	// (x-apple.systempreferences:…?Privacy_Accessibility; macOS 27 shows no such Settings path).
 	OpenAccessibilitySettings() error
+	// LoginItemNeedsApproval reports that the user switched the app's login item off in System Settings.
+	LoginItemNeedsApproval() bool
 	// PasteShortcut posts one ⌘V (key down + key up) to the frontmost app.
 	PasteShortcut() error
 	// RevealFile selects path in a Finder window (callers pass only files they saved).

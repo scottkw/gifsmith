@@ -348,21 +348,32 @@ func TestUpdateDownloadNotAvailable(t *testing.T) {
 	}
 }
 
+// The tray item follows every successful check ("" hides it); a failed check leaves it alone.
 func TestUpdateOnAvailable(t *testing.T) {
+	var serve atomic.Value
+	f := newUpdates(t, func(w http.ResponseWriter, r *http.Request, base string) {
+		serve.Load().(func(http.ResponseWriter, *http.Request, string))(w, r, base)
+	})
 	var got []string
-	f := newUpdates(t, serveRelease("v1.1.0", true))
 	f.svc.OnAvailable = func(v string) { got = append(got, v) }
-	if _, err := f.svc.Check(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(got, []string{"1.1.0"}) {
-		t.Errorf("OnAvailable %v", got)
-	}
-	got = nil
-	f = newUpdates(t, serveRelease("v1.0.0", true))
-	f.svc.OnAvailable = func(v string) { got = append(got, v) }
-	if _, err := f.svc.Check(context.Background()); err != nil || got != nil {
-		t.Errorf("up to date: OnAvailable %v, err %v", got, err)
+	unreachable := func(w http.ResponseWriter, _ *http.Request, _ string) { w.WriteHeader(503) }
+	for _, c := range []struct {
+		name string
+		h    func(http.ResponseWriter, *http.Request, string)
+		want []string
+	}{
+		{"newer release", serveRelease("v1.1.0", true), []string{"1.1.0"}},
+		{"failed check", unreachable, nil},
+		{"release pulled", serveRelease("v1.0.0", true), []string{""}},
+		{"no published release", serveRelease("", true), []string{""}},
+		{"not installable", serveRelease("v1.2.0", false), []string{""}},
+	} {
+		got = nil
+		serve.Store(c.h)
+		_, _ = f.svc.Check(context.Background())
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: OnAvailable %q, want %q", c.name, got, c.want)
+		}
 	}
 }
 

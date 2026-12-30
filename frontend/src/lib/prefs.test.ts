@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { colsFor, countryOptions, DEFAULT_ACTIONS, skeletonCount, tileHeight, effectiveAction, languageOptions, ratingLabel, shortLabel } from './prefs.ts';
-import type { Gif } from './api';
+import { actionFor, colsFor, countryOptions, DEFAULT_ACTIONS, skeletonCount, tileHeight, languageOptions, ratingLabel, shortLabel } from './prefs.ts';
 
 test('languageOptions puts Match System first, then languages by English name', () => {
   assert.deepEqual(languageOptions(['de', 'en'], 'en'), [
@@ -36,21 +35,6 @@ test('ratingLabel upper-cases the GIPHY rating', () => {
   assert.deepEqual(['g', 'pg', 'pg-13', 'r'].map(ratingLabel), ['G', 'PG', 'PG-13', 'R']);
 });
 
-const item = (o: Partial<Gif> = {}): Gif => ({ id: '1', provider: 'giphy', title: 't', previewUrl: 'p', downloadUrl: 'd', isClip: false, ...o }) as Gif;
-const prefs = (primaryAction: string, secondaryAction = 'paste', klipyFileActions = false) => ({ primaryAction, secondaryAction, klipyFileActions });
-
-test('effectiveAction maps file actions on gated Klipy items to Copy Link / Paste Link', () => {
-  const klipy = item({ provider: 'klipy' });
-  assert.equal(effectiveAction(item(), 'primary', prefs('copy')), 'copy');
-  assert.equal(effectiveAction(klipy, 'primary', prefs('copy')), 'copyLink');
-  assert.equal(effectiveAction(klipy, 'secondary', prefs('copy')), 'pasteLink');
-  assert.equal(effectiveAction(klipy, 'primary', prefs('download')), 'copyLink');
-  assert.equal(effectiveAction(klipy, 'primary', prefs('copyMarkdown')), 'copyMarkdown');
-  assert.equal(effectiveAction(klipy, 'primary', prefs('copy', 'paste', true)), 'copy');
-  assert.equal(effectiveAction(item({ provider: 'clips', isClip: true }), 'primary', prefs('copy')), 'copy');
-  assert.equal(effectiveAction(undefined, 'secondary', prefs('copy', 'pasteMarkdown')), 'pasteMarkdown');
-});
-
 test('DEFAULT_ACTIONS lists the seven choices in Settings order; shortLabel names them for the footer', () => {
   assert.deepEqual(
     DEFAULT_ACTIONS.map((a) => a.label),
@@ -66,4 +50,17 @@ test('colsFor, tileHeight and skeletonCount per grid size; unknown is Medium', (
   assert.deepEqual(['small', 'medium', 'large', ''].map(colsFor), [5, 4, 3, 4]);
   assert.deepEqual(['small', 'medium', 'large', ''].map(tileHeight), [112, 144, 192, 144]);
   assert.deepEqual(['small', 'medium', 'large', ''].map(skeletonCount), [10, 8, 6, 8]);
+});
+
+test('a text default falls back to the file action on a Clip with no GIF URL (04 IN-F10)', () => {
+  const bare = { isClip: true, gifUrl: '' };
+  for (const id of ['copyLink', 'pasteLink', 'copyMarkdown', 'pasteMarkdown'] as const) {
+    assert.equal(actionFor(id, 'copy', bare), 'copy', `↵ ${id}`);
+    assert.equal(actionFor(id, 'paste', bare), 'paste', `⌘↵ ${id}`);
+    // A Clip with a GIF, a GIF, and no selection keep the setting.
+    for (const item of [{ isClip: true, gifUrl: 'https://x/y.gif' }, { isClip: false, gifUrl: '' }, undefined]) {
+      assert.equal(actionFor(id, 'copy', item), id);
+    }
+  }
+  for (const id of ['copy', 'paste', 'download'] as const) assert.equal(actionFor(id, 'paste', bare), id);
 });

@@ -40,8 +40,8 @@ type UpdateService struct {
 	Run     update.Runner
 	Open    func(string) error // platform OpenURL
 	Now     func() time.Time   // nil: time.Now
-	// OnAvailable gets the version whenever a check finds a newer release (tray item);
-	// RevealFunc opens Settings at Updates. Both nil in tests.
+	// OnAvailable gets every successful check's answer for the tray item: the newer version, or ""
+	// when there is none to install. RevealFunc opens Settings at Updates. Both nil in tests.
 	OnAvailable func(version string)
 	RevealFunc  func()
 
@@ -96,8 +96,10 @@ func (u *UpdateService) Check(ctx context.Context) (UpdateStatus, error) {
 	}
 
 	var avail string
+	// A failed check leaves the tray item as it was.
+	failed := err != nil && !errors.Is(err, update.ErrNotInstallable)
 	defer func() { // after the unlock below: the tray setter waits on the main thread
-		if avail != "" && u.OnAvailable != nil {
+		if !failed && u.OnAvailable != nil {
 			u.OnAvailable(avail)
 		}
 	}()

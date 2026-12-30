@@ -22,6 +22,11 @@ export interface Gif {
     "isClip": boolean;
 
     /**
+     * Ad: Klipy marked the item as an ad; it is labelled and stays where Klipy put it (ad label scope).
+     */
+    "ad"?: boolean;
+
+    /**
      * Optional metadata, filled only from fields the vendor response carries (absent = unknown).
      * Width/Height/Size describe the file Copy puts on the clipboard.
      */

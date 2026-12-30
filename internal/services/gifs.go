@@ -50,16 +50,16 @@ func parse(p string) (provider.ID, error) {
 }
 
 func (s *GifService) Search(ctx context.Context, p, q, cursor string) (provider.Page, error) {
-	return s.call("search", p, func(id provider.ID) (provider.Page, error) { return s.Svc.Search(ctx, id, q, cursor) })
+	return s.call(ctx, "search", p, func(id provider.ID) (provider.Page, error) { return s.Svc.Search(ctx, id, q, cursor) })
 }
 
 func (s *GifService) Trending(ctx context.Context, p, cursor string) (provider.Page, error) {
-	return s.call("trending", p, func(id provider.ID) (provider.Page, error) { return s.Svc.Trending(ctx, id, cursor) })
+	return s.call(ctx, "trending", p, func(id provider.ID) (provider.Page, error) { return s.Svc.Trending(ctx, id, cursor) })
 }
 
 // call refuses Clips until its probe passed, and lets the first GIPHY GIFs
 // success start the launch's Clips probe (the key is now proven on GIFs).
-func (s *GifService) call(op, p string, get func(provider.ID) (provider.Page, error)) (provider.Page, error) {
+func (s *GifService) call(ctx context.Context, op, p string, get func(provider.ID) (provider.Page, error)) (provider.Page, error) {
 	id, err := parse(p)
 	if err != nil {
 		return provider.Page{}, err
@@ -76,6 +76,9 @@ func (s *GifService) call(op, p string, get func(provider.ID) (provider.Page, er
 			kp = provider.GIPHY // Clips use the GIPHY key
 		}
 		s.Keys.MarkRejected(kp) // the Keys pane shows Rejected, as the panel does
+	}
+	if err != nil && ctx.Err() != nil {
+		return provider.Page{}, nil // the webview cancelled: an error now would surface as an unhandled rejection
 	}
 	if err == nil && id == provider.GIPHY {
 		s.Clips.Trigger()

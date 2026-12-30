@@ -245,6 +245,53 @@ func TestStoreNeverOverwritesUnreadable(t *testing.T) {
 	}
 }
 
+// A file that reads again mid-session is not applied live, so the log says to relaunch.
+func TestStoreLogsRecovery(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	const line = "settings: settings.json reads again; relaunch Gifsmith to apply all of it\n"
+	for name, c := range map[string]struct {
+		repair  func(file string) error
+		recover func(*Store)
+		want    int
+	}{
+		"fixed, then a write": {
+			repair:  func(f string) error { return os.WriteFile(f, []byte(`{"theme":"dark"}`), 0o600) },
+			recover: func(s *Store) { _, _ = s.Update(func(*Prefs) error { return nil }) },
+			want:    1,
+		},
+		"fixed, then Reset": {
+			repair:  func(f string) error { return os.WriteFile(f, []byte(`{"theme":"dark"}`), 0o600) },
+			recover: func(s *Store) { _, _ = s.Reset() },
+			want:    1,
+		},
+		"removed": { // nothing to apply: the session already runs on defaults
+			repair:  os.Remove,
+			recover: func(s *Store) { _, _ = s.Update(func(*Prefs) error { return nil }) },
+			want:    0,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			file := filepath.Join(dir, "settings.json")
+			if err := os.WriteFile(file, []byte("{nope"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			s := OpenStore(dir)
+			if err := c.repair(file); err != nil {
+				t.Fatal(err)
+			}
+			buf.Reset()
+			c.recover(s)
+			c.recover(s) // a readable store logs nothing more
+			if n := strings.Count(buf.String(), line); n != c.want || strings.Contains(buf.String(), dir) {
+				t.Errorf("log %q: %d recovery lines, want %d and no path", buf.String(), n, c.want)
+			}
+		})
+	}
+}
+
 // WR-03: Reset keeps the unreadable file as a .bak, runs on defaults, and writes work again.
 func TestStoreResetMovesUnreadableAside(t *testing.T) {
 	log.SetOutput(io.Discard)

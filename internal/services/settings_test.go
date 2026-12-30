@@ -637,7 +637,9 @@ type fakeAutostart struct {
 	mu                    sync.Mutex
 	enabled               bool
 	enableErr, disableErr error
+	statusErr             error
 	enables, disables     int
+	enableLeavesOff       bool // Enable succeeds but macOS keeps the item off
 }
 
 func (a *fakeAutostart) Enable() error {
@@ -647,7 +649,7 @@ func (a *fakeAutostart) Enable() error {
 	if a.enableErr != nil {
 		return a.enableErr
 	}
-	a.enabled = true
+	a.enabled = !a.enableLeavesOff
 	return nil
 }
 
@@ -665,7 +667,7 @@ func (a *fakeAutostart) Disable() error {
 func (a *fakeAutostart) IsEnabled() (bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.enabled, nil
+	return a.enabled, a.statusErr
 }
 
 func TestSetLaunchAtLogin(t *testing.T) {
@@ -737,6 +739,84 @@ func TestSetLaunchAtLoginFailures(t *testing.T) {
 	wantSettingsErr(t, err, "autostart_failed")
 }
 
+// macOS keeps an item the user switched off in System Settings off, whether register succeeds or fails.
+func TestSetLaunchAtLoginSwitchedOff(t *testing.T) {
+	denied := errors.New("smappservice: /Applications/Gifsmith.app denied")
+	for _, tc := range []struct {
+		name          string
+		enableErr     error
+		needsApproval bool
+		wantKind      string
+	}{
+		{"register succeeds, item stays off", nil, false, "login_item_off"},
+		{"register succeeds, needs approval", nil, true, "login_item_off"},
+		{"register fails, needs approval", denied, true, "login_item_off"},
+		{"register fails for another reason", denied, false, "autostart_failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSettings(t, "")
+			as := f.svc.Autostart.(*fakeAutostart)
+			as.enableErr, as.enableLeavesOff = tc.enableErr, true
+			f.svc.Platform.(*platform.Fake).NeedsApproval = tc.needsApproval
+			snap, err := f.svc.SetLaunchAtLogin(context.Background(), true)
+			wantSettingsErr(t, err, tc.wantKind)
+			// Disable would remove the entry the user has to turn on. No event: the snapshot, which
+			// shows the OS state, is unchanged.
+			if snap.LaunchAtLogin || len(*f.events) != 0 || as.disables != 0 {
+				t.Errorf("snap %v, events %v, disables %d; want all unchanged", snap.LaunchAtLogin, *f.events, as.disables)
+			}
+			// The user asked for it, so a switched-off item is remembered; a plain failure is not.
+			if pref, want := f.svc.Store.Get().LaunchAtLogin, tc.wantKind == "login_item_off"; pref != want {
+				t.Errorf("pref %v, want %v", pref, want)
+			}
+		})
+	}
+}
+
+func TestSetLaunchAtLoginSwitchedOffWriteFailure(t *testing.T) {
+	logs := captureLog(t)
+	f := newSettings(t, "")
+	f.svc.Platform.(*platform.Fake).NeedsApproval = true
+	readOnlyDir(t, f.dir)
+	_, err := f.svc.SetLaunchAtLogin(context.Background(), true)
+	wantSettingsErr(t, err, "login_item_off")
+	if f.svc.Store.Get().LaunchAtLogin || !strings.Contains(logs.String(), "settings write failed: launchAtLogin") {
+		t.Errorf("pref %v, log %q; want the pref unsaved and the failure logged", f.svc.Store.Get().LaunchAtLogin, logs.String())
+	}
+}
+
+func TestSetLaunchAtLoginOffIgnoresNeedsApproval(t *testing.T) {
+	f := newSettings(t, "")
+	as := f.svc.Autostart.(*fakeAutostart)
+	f.svc.Platform.(*platform.Fake).NeedsApproval = true
+	as.enabled = true
+	if _, err := f.svc.Store.Update(func(p *settings.Prefs) error { p.LaunchAtLogin = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.SetLaunchAtLogin(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	if as.enabled || as.disables != 1 || f.svc.Store.Get().LaunchAtLogin || len(*f.events) != 1 {
+		t.Errorf("OS %v, disables %d, pref %v, events %v; want off, saved and sent", as.enabled, as.disables, f.svc.Store.Get().LaunchAtLogin, *f.events)
+	}
+}
+
+func TestLoginItemStatus(t *testing.T) {
+	f := newSettings(t, "")
+	ctx := context.Background()
+	as := f.svc.Autostart.(*fakeAutostart)
+	for _, want := range []bool{true, false} {
+		as.enabled = want
+		if on, err := f.svc.LoginItemStatus(ctx); err != nil || on != want {
+			t.Errorf("LoginItemStatus = %v, %v; want %v", on, err, want)
+		}
+	}
+	as.statusErr = errors.New("boom")
+	if _, err := f.svc.LoginItemStatus(ctx); !errors.Is(err, as.statusErr) {
+		t.Errorf("err = %v, want the read error", err)
+	}
+}
+
 // readOnlyDir makes every settings write in dir fail (the file stays readable) until the test ends.
 func readOnlyDir(t *testing.T, dir string) {
 	t.Helper()
@@ -769,19 +849,65 @@ func TestSetLaunchAtLoginWriteFailureRollsBack(t *testing.T) {
 	}
 }
 
+// 04 IN-09: with settings.json unreadable nothing could be saved, so the login item is not touched.
+func TestSetLaunchAtLoginUnreadableLeavesTheItemAlone(t *testing.T) {
+	captureLog(t)
+	f := newSettings(t, "")
+	ctx := context.Background()
+	as := f.svc.Autostart.(*fakeAutostart)
+	file := filepath.Join(f.dir, "settings.json")
+	if err := os.WriteFile(file, []byte("{nope"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.Store = settings.OpenStore(f.dir)
+	_, err := f.svc.SetLaunchAtLogin(ctx, true)
+	wantSettingsErr(t, err, "prefs_unreadable")
+	if as.enables != 0 || as.disables != 0 {
+		t.Errorf("enables %d, disables %d; want the login item untouched", as.enables, as.disables)
+	}
+	// A file repaired since launch works without a relaunch.
+	if err := os.WriteFile(file, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if snap, err := f.svc.SetLaunchAtLogin(ctx, true); err != nil || !snap.LaunchAtLogin {
+		t.Errorf("after repair: %+v, %v", snap, err)
+	}
+}
+
+// 04 IN-09: with the prior state unknown, a rollback could switch off an item the user had on.
+func TestSetLaunchAtLoginUnknownStateIsNotRolledBack(t *testing.T) {
+	logs := captureLog(t)
+	f := newSettings(t, "")
+	as := f.svc.Autostart.(*fakeAutostart)
+	as.enabled, as.statusErr = true, errors.New("boom")
+	readOnlyDir(t, f.dir)
+	_, err := f.svc.SetLaunchAtLogin(context.Background(), true)
+	wantSettingsErr(t, err, "prefs_write_failed")
+	if !as.enabled || as.disables != 0 {
+		t.Errorf("enabled %v, disables %d; want the item left on", as.enabled, as.disables)
+	}
+	if !strings.Contains(logs.String(), "not rolled back") {
+		t.Errorf("log = %q, want the skipped rollback", logs.String())
+	}
+}
+
 func TestApplyStartup(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
 		pref, enabled bool
+		needsApproval bool // switched off in System Settings
 		wantEnables   int
 	}{
-		{"pref on, OS off", true, false, 1},
-		{"pref on, OS on", true, true, 0},
-		{"pref off, OS on", false, true, 0}, // never disables on launch
-		{"pref off, OS off", false, false, 0},
+		{"pref on, OS off", true, false, false, 1},
+		{"pref on, switched off in System Settings", true, false, true, 0},
+		{"pref on, OS on", true, true, false, 0},
+		{"pref off, OS on", false, true, false, 0}, // never disables on launch
+		{"pref off, OS off", false, false, false, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			logs := captureLog(t)
 			f := newSettings(t, "")
+			f.svc.Platform.(*platform.Fake).NeedsApproval = tc.needsApproval
 			as := f.svc.Autostart.(*fakeAutostart)
 			as.enabled = tc.enabled
 			if _, err := f.svc.Store.Update(func(p *settings.Prefs) error { p.LaunchAtLogin = tc.pref; return nil }); err != nil {
@@ -790,6 +916,9 @@ func TestApplyStartup(t *testing.T) {
 			f.svc.ApplyStartup()
 			if as.enables != tc.wantEnables || as.disables != 0 {
 				t.Errorf("enables %d, disables %d; want %d, 0", as.enables, as.disables, tc.wantEnables)
+			}
+			if n := strings.Count(logs.String(), "left alone"); (n == 1) != tc.needsApproval {
+				t.Errorf("log = %q, want one \"left alone\" line only when switched off", logs.String())
 			}
 		})
 	}
@@ -1499,9 +1628,6 @@ func TestSetPrefDefaultActions(t *testing.T) {
 		_, err := f.svc.SetPref(ctx, "primaryAction", v)
 		wantSettingsErr(t, err, "invalid_value")
 	}
-	if snap := f.svc.Snapshot(ctx); snap.KlipyFileActions {
-		t.Error("Snapshot.klipyFileActions is true; the gate ships closed")
-	}
 }
 
 func TestSetPrefGridSize(t *testing.T) {
@@ -1560,4 +1686,27 @@ func must[T any](v T, err error) T {
 		panic(err)
 	}
 	return v
+}
+
+// FIXS-01: a call the webview cancelled must not come back as an error.
+func TestSearchCancelledIsNotAnError(t *testing.T) {
+	f := newSettings(t, "")
+	ctx := context.Background()
+	// Straight into the store: SaveKey would start the Clips probe itself.
+	if err := f.store.Set("giphy", "uat-key-123"); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.Keys.Load()
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	p, err := f.gifs.Search(cancelled, "giphy", "dwight", "")
+	if err != nil || !reflect.DeepEqual(p, provider.Page{}) {
+		t.Errorf("cancelled Search = %+v, %v; want an empty page and no error", p, err)
+	}
+	if n := f.probes.Load(); n != 0 {
+		t.Errorf("cancelled Search started %d Clips probes, want 0", n)
+	}
+	if _, err := f.gifs.Search(ctx, "giphy", "boom", ""); err == nil {
+		t.Error("Search with a live context swallowed a provider error")
+	}
 }

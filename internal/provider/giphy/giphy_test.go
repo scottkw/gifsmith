@@ -134,7 +134,7 @@ func TestLongTitleAndIDClamped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Items) != 1 || p.Items[0].ID != id[:provider.MaxIDBytes] || p.Items[0].Title != string([]rune(title)[:provider.MaxTitleRunes]) {
+	if len(p.Items) != 1 || p.Items[0].ID != provider.ClampID(id) || p.Items[0].Title != string([]rune(title)[:provider.MaxTitleRunes]) {
 		t.Errorf("items = %+v, want id and title clamped", p.Items)
 	}
 }

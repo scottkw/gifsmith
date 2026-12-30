@@ -53,6 +53,7 @@ if ((await active()) !== "tile-18") fail("ArrowDown x4 from tile-2: " + (await a
 await page.waitForFunction("parseFloat(document.querySelector('#grid > div').style.height) > 16 + 6 * 152 + 16 + 48", null, { timeout: 10000 });
 if ((await active()) !== "tile-18") fail("selection lost when page 2 appended");
 
+await page.locator("#tile-28").waitFor({ timeout: 5000 }); // the grid adds this row just after page 2 arrives
 const before = await page.locator("main").innerHTML();
 const focused = () => input.evaluate((el) => document.activeElement === el);
 await input.press("Tab");

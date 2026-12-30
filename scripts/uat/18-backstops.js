@@ -55,21 +55,21 @@ for (const scheme of ["light", "dark"]) {
 // (b) Keys-card messages, measured in a clone of each card's message line, both themes.
 await B.getByRole("tab", { name: "Keys", exact: true }).click();
 await B.getByRole("heading", { name: "Keys", exact: true }).waitFor({ timeout: 5000 });
-const messages = (P) => [
-  `Saved. ${P} is ready.`,
-  `${P} accepted the key.`,
-  `${P} rejected the saved key. It may have been revoked. Change it to continue.`,
-  ...["in less than a minute", "in 59 minutes", "later this hour"].flatMap((when) => [
-    `${P}'s request limit was hit while testing the key. Try again ${when}.`,
-    `${P}'s request limit was hit while checking the key. Try again ${when}.`,
-  ]),
-  `Couldn't reach ${P} to test the key. Check your connection, then try again.`,
-  `Removed. Add a key to use ${P} again.`,
-  "Couldn't remove the key from the macOS Keychain. Try again.",
-  `${P} rejected that key. Check that you copied the whole key, then try again.`,
-  `Couldn't reach ${P} to check the key. Check your connection, then try again.`,
-  "Couldn't save the key to the macOS Keychain. Try again.",
-];
+// The strings come from the panel's own functions (Vite serves the module), so they cannot drift.
+const messages = (P) =>
+  B.evaluate(async (P) => {
+    const m = await import("/src/lib/errors.ts");
+    // Retry-After seconds giving "in less than a minute", "in 59 minutes" and "later this hour".
+    const limits = [30, 59 * 60, 0].map((retryAfterSec) => ({ kind: "rate_limited", retryAfterSec }));
+    return [
+      m.keySavedText(P),
+      ...[null, { kind: "key_rejected" }, ...limits, { kind: "network" }].map((e) => m.testKeyMessage(e, P, 0)),
+      m.keyRemovedText(P),
+      m.keyRemoveFailedText(),
+      ...[{ kind: "key_rejected" }, ...limits, { kind: "network" }, null].map((e) => m.keyMessage(e, P, 0)),
+      m.revokedMessage(P),
+    ];
+  }, P);
 for (const scheme of ["light", "dark"]) {
   await B.emulateMedia({ colorScheme: scheme });
   for (const P of ["GIPHY", "Klipy"]) {
@@ -87,7 +87,7 @@ for (const scheme of ["light", "dark"]) {
           c.remove();
         }
         return out;
-      }, messages(P));
+      }, await messages(P));
     if (bad.length) fail(`${scheme} ${P}: message does not fit: ${bad[0]}`);
   }
 }
@@ -189,20 +189,22 @@ if ((await open.innerText()).trim() !== before) fail(`Esc changed the Open short
 await stillOn("Hotkeys");
 
 // (d) The longest hint set (Copy Markdown / Paste Markdown) leaves the footer centre >= 200px.
-await B.getByRole("tab", { name: "General", exact: true }).click();
-await B.getByRole("combobox", { name: "Primary action (↵)" }).selectOption("copyMarkdown");
-await B.getByRole("combobox", { name: "Secondary action (⌘↵)" }).selectOption("pasteMarkdown");
+// The panel loads first, so it hears the settings change instead of racing it.
 const A = await browser.newPage();
 A.on("pageerror", (e) => errors.push("A: " + String(e)));
 await A.setViewportSize({ width: 720, height: 480 });
 await A.goto("http://127.0.0.1:9245/");
 await A.locator("section.content[aria-busy=false]").waitFor({ timeout: 10000 });
+await B.getByRole("tab", { name: "General", exact: true }).click();
+await B.getByRole("combobox", { name: "Primary action (↵)" }).selectOption("copyMarkdown");
+await B.getByRole("combobox", { name: "Secondary action (⌘↵)" }).selectOption("pasteMarkdown");
 await A.keyboard.press("Meta+4");
 await A.waitForFunction("document.querySelector('input[role=combobox]').placeholder === 'Search The Finer Gifs Club'", null, { timeout: 5000 });
 await A.locator("header input[role=combobox]").fill("dwight");
 await A.locator("#tile-0[aria-selected=true] img").waitFor({ timeout: 10000 });
-const hints = (await A.locator("footer .hints").innerText()).replace(/\s+/g, " ").trim();
-if (hints !== "↵ Copy Markdown ⌘↵ Paste Markdown ⌘K Actions") fail("hints " + hints);
+await A.waitForFunction("document.querySelector('footer .hints')?.innerText.replace(/\\s+/g, ' ').trim() === '↵ Copy Markdown ⌘↵ Paste Markdown ⌘K Actions'", null, { timeout: 3000 }).catch(async () =>
+  fail("hints " + (await A.locator("footer .hints").innerText())),
+);
 // The centre message ellipsizes beside the longest hints. UI-SPEC's "about 240px" assumes the GIPHY
 // mark; Finer's longer text attribution leaves about 180px, still a one-line ellipsized title.
 const centre = () => A.locator("footer .center").evaluate((el) => el.getBoundingClientRect().width);

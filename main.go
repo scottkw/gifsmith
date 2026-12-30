@@ -96,9 +96,6 @@ func main() {
 	}, PickFolder: d.PickFolder, DefaultDownloads: d.DownloadsDir}
 	actions.DownloadsDir = settingsSvc.DownloadDir // read at call time: a new folder applies to the next download
 	actions.HideFilenames = settingsSvc.HideFilenames
-	// RELS-04: Klipy file actions stay refused until a rebuild records Klipy's written clearance.
-	actions.KlipyFileActions = services.KlipyFileActionsCleared
-	settingsSvc.KlipyFileActions = services.KlipyFileActionsCleared
 
 	updates := &services.UpdateService{
 		Checker: &update.Checker{API: d.UpdateAPI, Repo: update.Repo, HTTP: d.HTTP, Allow: d.UpdateAllow},
@@ -111,6 +108,8 @@ func main() {
 
 	var sh *shell.Shell // set below, before app.Run; a second launch arrives only after Run starts
 	// No ApplicationShouldTerminateAfterLastWindowClosed: the hidden panel counts as closed.
+	// Never set LogLevel to Debug: Wails then logs every bound call's arguments, SaveKey's API key
+	// among them.
 	app := application.New(application.Options{
 		Name: "Gifsmith",
 		// One process owns the library, staging and the hotkey (WR-01): a second launch, including

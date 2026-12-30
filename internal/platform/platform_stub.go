@@ -17,6 +17,7 @@ func (stub) FrontmostApp() (App, error)       { return App{}, ErrUnsupported }
 func (stub) ActivateApp(int) error            { return ErrUnsupported }
 func (stub) AccessibilityTrusted(bool) bool   { return false }
 func (stub) OpenAccessibilitySettings() error { return ErrUnsupported }
+func (stub) LoginItemNeedsApproval() bool     { return false }
 func (stub) PasteShortcut() error             { return ErrUnsupported }
 func (stub) RevealFile(string) error          { return ErrUnsupported }
 func (stub) SetAppearance(string) error       { return ErrUnsupported }

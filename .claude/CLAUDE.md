@@ -31,10 +31,10 @@ Gifsmith is a standalone macOS menu bar app for finding and sharing animated GIF
 
 | Technology | Version | Purpose | Why | Confidence |
 |------------|---------|---------|-----|------------|
-| Go | >= 1.25 (installed: 1.27.2) | Backend, native glue host | Wails v3 requires Go 1.25+ for development (status page). Already installed. | HIGH |
-| Wails v3 | `v3.0.0-beta.30` (2026-10-15) | App shell, webview, tray, panel, hotkey, autostart, bindings | Only Wails line with tray, NSPanel, global shortcuts, autostart, accessory policy. See "v3 vs v2". | HIGH (features) / MEDIUM (beta stability) |
-| `wails3` CLI | `v3.0.0-beta.30` | Scaffold, dev, bindings, package, sign, notarize | Must match the library version. NOTE: `~/go/bin/wails` on this machine is **v2.16.0**; v3's binary is `wails3` and is not installed yet. | HIGH |
-| `@wailsio/runtime` | `3.0.0-beta.30` | JS runtime and generated TS bindings client | Same release train as the Go module. Template uses `"latest"`; pin it to the exact version. | HIGH |
+| Go | >= 1.26 (installed: 1.27.5) | Backend, native glue host | Wails v3.2.0 requires Go 1.26 (`go.mod`: `go 1.26.0`, toolchain `go1.27.5`). Already installed. | HIGH |
+| Wails v3 | `v3.2.0` (2026-12-23) | App shell, webview, tray, panel, hotkey, autostart, bindings | Only Wails line with tray, NSPanel, global shortcuts, autostart, accessory policy. See "v3 vs v2". | HIGH |
+| `wails3` CLI | `v3.2.0` | Scaffold, dev, bindings, package, sign, notarize | Must match the library version. NOTE: `~/go/bin/wails` on this machine is **v2.16.0**; v3's binary is `wails3`, and only the user updates the global one. | HIGH |
+| `@wailsio/runtime` | `3.2.0` | JS runtime and generated TS bindings client | Same release train as the Go module. Template uses `"latest"`; pin it to the exact version. | HIGH |
 | cgo + Objective-C (own, small) | n/a | NSPasteboard file URL, CGEventPost Cmd+V, AX trust check, frontmost-app capture | Needed regardless; see item 3 and 4 below. Keep in one `internal/native` package with `//go:build darwin && !server` plus a stub. | HIGH |
 
 ### Frontend
@@ -95,7 +95,7 @@ Gifsmith is a standalone macOS menu bar app for finding and sharing animated GIF
 | Launch at login | `app.Autostart` | None |
 | Single instance | `SingleInstance` option | Partial |
 | Plain-browser bindings | Experimental `-tags server` HTTP mode (verified) | `wails dev` browser port (documented v2 feature, not re-verified here) |
-- Pin `github.com/wailsapp/wails/v3 v3.0.0-beta.30` in `go.mod`, install the CLI with `go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-beta.30`, pin `@wailsio/runtime` to the same string. Never use `@latest` (resolves to the newest nightly).
+- Pin `github.com/wailsapp/wails/v3 v3.2.0` in `go.mod`, install the CLI with `go install github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0`, pin `@wailsio/runtime` to `3.2.0`. Never use `@latest` or a `v3.3.0-nightly` build.
 - Upgrade deliberately, between phases, with the spike checklist re-run.
 - Keep all Wails-specific code behind a thin `internal/shell` package so the Go domain code (providers, cache, crop, store) has no Wails import.
 

@@ -3,10 +3,10 @@
   // The page is never reloaded, so the active pane survives hide/show within a launch.
   import { Events } from '@wailsio/runtime';
   import { onMount, tick, untrack } from 'svelte';
-  import { snapshot, type SettingsSnapshot } from '../lib/api';
+  import { loginItemStatus, snapshot, type SettingsSnapshot } from '../lib/api';
   import AboutPane from './AboutPane.svelte';
   import DownloadsPane from './DownloadsPane.svelte';
-  import GeneralPane, { pendingReveal } from './GeneralPane.svelte';
+  import GeneralPane, { loginToggles, pendingReveal, watchVisible } from './GeneralPane.svelte';
   import HotkeysPane from './HotkeysPane.svelte';
   import KeysPane from './KeysPane.svelte';
   import SearchPane from './SearchPane.svelte';
@@ -27,17 +27,42 @@
   // Every pane follows the latest snapshot. Re-read on each show: the window loads hidden at launch,
   // and Go fills some fields from the OS (login item, a missing download folder).
   let snap = $state(untrack(() => initial));
+  let visible = $state(!document.hidden);
   const tabs: HTMLButtonElement[] = [];
 
+  // A read applies only if nothing newer happened while it ran: no settings:changed, no click on
+  // Open at login, and no login change still running. A failed read keeps what is shown.
+  let changes = 0;
+  async function readFresh<T>(read: () => PromiseLike<T>, apply: (v: T) => void) {
+    const before = changes + loginToggles.started;
+    try {
+      const v = await read();
+      if (changes + loginToggles.started === before && !loginToggles.open) apply(v);
+    } catch {
+      // the next read or settings:changed updates it
+    }
+  }
+
+  // The login item can be switched in System Settings: read it while General is on screen.
+  $effect(() => {
+    if (PANES[active].id !== 'general' || !visible) return;
+    const read = () => readFresh(loginItemStatus, (on) => (snap.launchAtLogin = on));
+    read();
+    const timer = setInterval(read, 2000);
+    window.addEventListener('focus', read);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', read);
+    };
+  });
+
   onMount(() => {
-    const offChanged = Events.On('settings:changed', (e) => (snap = e.data as SettingsSnapshot));
-    const offShow = Events.On('settings:show', async () => {
-      try {
-        snap = await snapshot();
-      } catch {
-        // keep the last snapshot; settings:changed still updates it
-      }
+    const offChanged = Events.On('settings:changed', (e) => {
+      changes++;
+      snap = e.data as SettingsSnapshot;
     });
+    const offVisible = watchVisible((v) => (visible = v));
+    const offShow = Events.On('settings:show', () => readFresh(snapshot, (v) => (snap = v)));
     // The update alerts open Settings at General → Updates; a mounted General scrolls itself.
     const offReveal = Events.On('settings:reveal', () => {
       if (active !== 0) pendingReveal.updates = true;
@@ -45,6 +70,7 @@
     });
     return () => {
       offChanged();
+      offVisible();
       offShow();
       offReveal();
     };
@@ -69,7 +95,7 @@
         role="tab"
         id="tab-{p.id}"
         aria-selected={i === active}
-        aria-controls="pane-{p.id}"
+        aria-controls={i === active ? `pane-${p.id}` : undefined}
         tabindex={i === active ? 0 : -1}
         onclick={() => (active = i)}>{p.name}</button
       >

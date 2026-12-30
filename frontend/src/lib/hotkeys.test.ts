@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { accelFromEvent, canonical, DENYLIST, glyphs, hasModifier, spoken } from './hotkeys.ts';
+import { accelFromEvent, canonical, DENYLIST, glyphs, spoken } from './hotkeys.ts';
 
 const ev = (o: Partial<{ key: string; code: string; ctrlKey: boolean; altKey: boolean; metaKey: boolean; shiftKey: boolean }>) =>
   accelFromEvent({ key: '', code: '', ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, ...o });
@@ -60,10 +60,8 @@ test('canonical matches Go: sorted modifiers, upper-cased key', () => {
   assert.equal(canonical('Cmd+Ctrl+Option+G'), canonical('Ctrl+Option+Cmd+G'));
 });
 
-test('DENYLIST holds the macOS shortcuts in canonical form; hasModifier needs ⌘ ⌥ or ⌃', () => {
+test('DENYLIST holds the macOS shortcuts in canonical form', () => {
   for (const a of ['Cmd+Q', 'Cmd+W', 'Cmd+H', 'Cmd+M', 'Cmd+Tab', 'Cmd+Space', 'Ctrl+Space', 'Shift+Cmd+3', 'Shift+Cmd+4', 'Shift+Cmd+5'])
     assert.equal(DENYLIST.has(canonical(a)), true, a);
   assert.equal(DENYLIST.has(canonical('Ctrl+Option+Cmd+G')), false);
-  assert.equal(hasModifier('Shift+G'), false);
-  assert.equal(hasModifier('Option+G'), true);
 });

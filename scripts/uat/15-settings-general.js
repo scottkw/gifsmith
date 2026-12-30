@@ -77,6 +77,9 @@ await saveScreenshot(await B.screenshot(), "gifsmith-15-settings-light.png");
 // Sidebar keyboard: the selected tab is the only tab stop; ↑/↓ move and clamp at the ends; Tab goes on into the pane.
 const tab = B.getByRole("tab", { name: "General" });
 if ((await tab.getAttribute("aria-selected")) !== "true") fail("General tab not selected");
+const dangling = await B.evaluate(() => [...document.querySelectorAll("[aria-controls]")].map((el) => el.getAttribute("aria-controls")).filter((id) => !document.getElementById(id)));
+if (dangling.length) fail("aria-controls names missing ids: " + dangling.join(" "));
+if ((await tab.getAttribute("aria-controls")) !== "pane-general") fail("selected tab does not control its pane");
 await tab.focus();
 const last = await B.getByRole("tab").count();
 for (const [k, want] of [["ArrowUp", 0], ...Array.from({ length: last }, (_, i) => ["ArrowDown", Math.min(i + 1, last - 1)]), ["ArrowUp", last - 2]]) {
@@ -99,7 +102,20 @@ await saveScreenshot(await B.screenshot(), "gifsmith-15-settings-sidebar.png");
 // ⌘, in the panel asks Go to open Settings (server build: the shell hides/shows nothing real).
 await A.bringToFront();
 await A.locator("input[role=combobox]").focus();
+// The call ID comes from the generated binding, as smoke-browser-loop.sh reads it; the page's fetch
+// is wrapped to see that call answered.
+await A.evaluate(async () => {
+  const src = await (await fetch("/bindings/gifsmith/internal/services/panelservice.ts")).text();
+  const id = src.match(/function OpenSettings\(\)[^]*?ByID\((\d+)/)[1];
+  const real = window.fetch;
+  window.fetch = async (url, init) => {
+    const res = await real(url, init);
+    if (String(init?.body).includes(id)) window.uatOpenSettings = res.status;
+    return res;
+  };
+});
 await A.keyboard.press("Meta+Comma");
+await A.waitForFunction("window.uatOpenSettings === 200", null, { timeout: 3000 }).catch(() => fail("Cmd+, did not call PanelService.OpenSettings"));
 await A.waitForTimeout(500);
 const center = await A.locator("footer .center").evaluate((el) => ({ cls: el.className, text: el.innerText }));
 if (center.cls.includes("error")) fail("Cmd+, showed an error toast: " + center.text);

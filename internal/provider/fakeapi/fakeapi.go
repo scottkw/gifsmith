@@ -246,6 +246,7 @@ func giphyGifs(w http.ResponseWriter, r *http.Request, o Options, clips bool) {
 
 // klipyGifs serves the native v1 search and trending routes (key in the path).
 // Items 1 and 2 share the slug "klipy-dup" so a dedupe anywhere is visible end to end.
+// Items 2 and 3 are ads: adjacent, and the first of them shares its slug with a plain item.
 func klipyGifs(w http.ResponseWriter, r *http.Request, o Options) {
 	kind := r.PathValue("kind")
 	if kind != "search" && kind != "trending" {
@@ -307,7 +308,11 @@ func klipyGifs(w http.ResponseWriter, r *http.Request, o Options) {
 		if n == 3 { // an object element the client must skip without failing the page
 			tags = []any{map[string]string{"name": "obj"}, "funny"}
 		}
-		data = append(data, item{ID: 8041071659142944 + int64(n), Slug: slug, Title: tag + "Klipy moment " + strconv.Itoa(n), Type: "gif", Tags: tags, File: map[string]map[string]gifFile{
+		typ := "gif"
+		if n == 2 || n == 3 {
+			typ = "ad"
+		}
+		data = append(data, item{ID: 8041071659142944 + int64(n), Slug: slug, Title: tag + "Klipy moment " + strconv.Itoa(n), Type: typ, Tags: tags, File: map[string]map[string]gifFile{
 			"sm": {"gif": {URL: media + name + "-sm.gif", Width: 220, Height: 220, Size: 1234}},
 			"md": {"gif": {URL: media + name + "-md.gif", Width: 320, Height: 320, Size: 3456}},
 			"hd": {"gif": {URL: media + name + "-hd.gif", Width: 498, Height: 498, Size: 5678}},

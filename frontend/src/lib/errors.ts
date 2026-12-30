@@ -107,10 +107,14 @@ export function actionErrorText(kind: string, g: Gif, action: 'copy' | 'download
   if (kind === 'invalid_item') return "This GIF's details are incomplete. Pick another GIF.";
   if (action === 'text') return "Couldn't copy to the clipboard. Try again.";
   const what = g.isClip ? 'an MP4' : 'a GIF';
-  if (kind === 'not_media') return `${providerName(g.provider)} sent something that isn't ${what}. Nothing was saved. Try another ${g.isClip ? 'clip' : 'GIF'}.`;
+  const [file, another] = g.isClip ? ['MP4', 'clip'] : ['GIF', 'GIF'];
+  if (kind === 'not_media') return `${providerName(g.provider)} sent something that isn't ${what}. Nothing was saved. Try another ${another}.`;
   if (action === 'download') {
     if (kind === 'folder_unwritable') return `Couldn't save to ${folder}. Check that the folder exists and that Gifsmith can write to it.`;
-    return `Couldn't download this ${g.isClip ? 'MP4' : 'GIF'}. Check your connection, then try again.`;
+    // Neither is fixed by retrying. Both fit the panel footer (about 285 px at 12 px).
+    if (kind === 'too_large') return `Too large to download. Try another ${another}.`;
+    if (kind === 'not_allowed') return `This ${file} can't be downloaded. Try another.`;
+    return `Couldn't download this ${file}. Check your connection, then try again.`;
   }
   if (kind === 'no_page' || kind === 'open_failed') return "Couldn't open the page in your browser.";
   if (kind === 'crop_failed') return "Couldn't crop this GIF. Press ↵ to copy it as is, or pick another GIF.";
@@ -147,9 +151,6 @@ export function folderErrorText(kind: string, folder: string): string {
   return saveErrorText(kind);
 }
 
-// T11: ⌘S (or any file action reaching Go) on a Klipy item while file actions are gated.
-export const klipyGatedText = "Klipy GIFs can't be downloaded yet.";
-
 // T6: a finished download names the folder by display name only.
 export const downloadedText = (folder: string) => `Downloaded to ${folder}`;
 
@@ -171,7 +172,8 @@ export const keySavedText = (providerLabel: string) => `Saved. ${providerLabel} 
 export const keyRemovedText = (providerLabel: string) => `Removed. Add a key to use ${providerLabel} again.`;
 export const keyRemoveFailedText = () => "Couldn't remove the key from the macOS Keychain. Try again.";
 
-// Hotkeys pane H1–H4b, H7, keyed by Go's SettingsError kind ('test_failed' = H7); the combo shows as glyphs.
+// Hotkeys pane H1–H4b, H7, keyed by Go's SettingsError kind ('test_failed' = H7, 'test_not_started' = Test
+// could not arm, so nothing was tested); the combo shows as glyphs.
 export function hotkeyErrorText(kind: string, accel: string, otherSlotLabel: string): string {
   const combo = glyphs(accel);
   switch (kind) {
@@ -189,6 +191,8 @@ export function hotkeyErrorText(kind: string, accel: string, otherSlotLabel: str
       return `macOS couldn't register ${combo}, and your previous shortcut stopped working. Choose another one.`;
     case 'record_failed':
       return "Couldn't start recording. Try again.";
+    case 'test_not_started':
+      return "Couldn't test this shortcut. Try again.";
     case 'test_failed':
       return `Nothing happened. Another app may be using ${combo}. Try a different shortcut.`;
   }

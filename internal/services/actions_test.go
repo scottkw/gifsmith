@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"gifsmith/internal/platform"
@@ -626,24 +627,22 @@ func TestTextActionsRefuseWhileBusy(t *testing.T) {
 	}
 }
 
-// timers records After calls instead of starting real timers (no 30 s sleeps in tests).
-type timers struct {
-	d  []time.Duration
-	fn []func()
-}
-
-func (tm *timers) after(d time.Duration, fn func()) { tm.d, tm.fn = append(tm.d, d), append(tm.fn, fn) }
-
-// klipyService is a trusted paste service with a recording After and a Klipy fixture item.
-func klipyService(t *testing.T, f *platform.Fake) (*ActionService, fixture, *timers, provider.Gif) {
+// klipyService is a trusted paste service and a Klipy fixture item.
+func klipyService(t *testing.T, f *platform.Fake) (*ActionService, fixture, provider.Gif) {
 	t.Helper()
 	s, fx := newPasteService(t, f)
-	tm := &timers{}
-	s.After = tm.after
 	base, _, _ := strings.Cut(fx.gif.DownloadURL, "/media/")
 	k := provider.Gif{Provider: provider.Klipy, ID: "8041071659142945", Title: "Klipy moment 1", DownloadURL: base + "/media/klipy-1-hd.gif"}
-	s.KlipyFileActions = true // the cleared build: these tests cover the D-19 grace delete
-	return s, fx, tm, k
+	return s, fx, k
+}
+
+// handlerTransport answers from the handler in memory: testing/synctest cannot wait on real sockets.
+type handlerTransport struct{ h http.Handler }
+
+func (tr handlerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	w := httptest.NewRecorder()
+	tr.h.ServeHTTP(w, r)
+	return w.Result(), nil
 }
 
 func stagedPath(t *testing.T, f *platform.Fake) string {
@@ -706,75 +705,47 @@ func TestServiceShutdownClears(t *testing.T) {
 	}
 }
 
-// D-19: a pasted Klipy file is deleted KlipyPasteGrace after ⌘V.
-func TestKlipyGraceDeletesAfterPaste(t *testing.T) {
-	f := &platform.Fake{Trusted: true, Frontmost: prevApp}
-	s, _, tm, k := klipyService(t, f)
-	r, err := s.Paste(context.Background(), k)
-	if err != nil || !r.Pasted {
-		t.Fatalf("Paste = %+v, %v", r, err)
+// Klipy files are cleaned up like GIPHY files: a pasted file stays however long the clipboard holds
+// it, and goes on the next copy, at launch and at quit.
+func TestPastedFileStaysUntilCopyLaunchOrQuit(t *testing.T) {
+	ctx := context.Background()
+	pastes := map[string]func(*ActionService, context.Context, provider.Gif) (Result, error){
+		"Paste":       (*ActionService).Paste,
+		"PasteSquare": (*ActionService).PasteSquare,
 	}
-	path := stagedPath(t, f)
-	if len(tm.d) != 1 || tm.d[0] != KlipyPasteGrace || KlipyPasteGrace != 30*time.Second {
-		t.Fatalf("After calls = %v, want one of 30s", tm.d)
+	cleanups := map[string]func(s *ActionService, other provider.Gif) error{
+		"next copy": func(s *ActionService, other provider.Gif) error { _, err := s.Copy(ctx, other); return err },
+		// A new run's store over the same folder, cleared as main.go does before app.Run.
+		"launch": func(s *ActionService, _ provider.Gif) error { return (&staging.Store{Dir: s.Staging.Dir}).Clear() },
+		"quit":   func(s *ActionService, _ provider.Gif) error { return s.ServiceShutdown() },
 	}
-	if !exists(path) {
-		t.Fatal("Klipy file deleted before the grace period")
-	}
-	tm.fn[0]()
-	if exists(filepath.Dir(path)) {
-		t.Error("Klipy staged dir still there after the grace timer ran")
-	}
-}
-
-// A later copy of the same Klipy GIF re-stages the same hash dir; the older timer must not delete it.
-func TestKlipyGraceGenerationGuard(t *testing.T) {
-	f := &platform.Fake{Trusted: true, Frontmost: prevApp}
-	s, _, tm, k := klipyService(t, f)
-	if _, err := s.Paste(context.Background(), k); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Copy(context.Background(), k); err != nil {
-		t.Fatal(err)
-	}
-	path := stagedPath(t, f)
-	if len(tm.fn) != 1 {
-		t.Fatalf("After calls = %v, want one (Copy schedules none)", tm.d)
-	}
-	tm.fn[0]()
-	if !exists(path) {
-		t.Error("an older Klipy timer deleted a newer staged copy")
-	}
-}
-
-func TestKlipyGraceOnlyAfterKlipyPaste(t *testing.T) {
-	for name, tc := range map[string]struct {
-		trusted bool
-		paste   bool
-		klipy   bool
-	}{
-		"klipy copy":            {true, false, true},
-		"klipy paste untrusted": {false, true, true},
-		"giphy-like paste":      {true, true, false},
-	} {
-		f := &platform.Fake{Trusted: tc.trusted, Frontmost: prevApp}
-		s, fx, tm, k := klipyService(t, f)
-		g := k
-		if !tc.klipy {
-			g = fx.gif
-		}
-		call := s.Copy
-		if tc.paste {
-			call = s.Paste
-		}
-		if _, err := call(context.Background(), g); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		if len(tm.d) != 0 {
-			t.Errorf("%s: After called %v, want never", name, tm.d)
-		}
-		if !exists(stagedPath(t, f)) {
-			t.Errorf("%s: staged file gone, want it kept until the next clipboard write", name)
+	for _, id := range []provider.ID{provider.GIPHY, provider.Klipy} {
+		for pasteName, paste := range pastes {
+			for cleanupName, cleanup := range cleanups {
+				t.Run(string(id)+"/"+pasteName+"/"+cleanupName, func(t *testing.T) {
+					f := &platform.Fake{Trusted: true, Frontmost: prevApp}
+					s, fx, g := klipyService(t, f)
+					g.Provider = id
+					s.Staging.HTTP = &http.Client{Transport: handlerTransport{fakeapi.Handler(fakeapi.Options{})}}
+					synctest.Test(t, func(t *testing.T) {
+						if r, err := paste(s, ctx, g); err != nil || !r.Pasted {
+							t.Fatalf("%s = %+v, %v", pasteName, r, err)
+						}
+						path := stagedPath(t, f)
+						time.Sleep(24 * time.Hour) // fake clock: any delete timer has fired
+						synctest.Wait()
+						if !exists(path) {
+							t.Fatal("pasted file deleted while the clipboard still points at it")
+						}
+						if err := cleanup(s, fx.gif); err != nil {
+							t.Fatal(err)
+						}
+						if exists(path) {
+							t.Errorf("file still there after %s", cleanupName)
+						}
+					})
+				})
+			}
 		}
 	}
 }
@@ -1200,23 +1171,6 @@ func TestPasteSquareRefusesClips(t *testing.T) {
 	}
 }
 
-// D-19: a pasted Klipy square file is deleted KlipyPasteGrace after ⌘V, like Paste.
-func TestPasteSquareKlipyGrace(t *testing.T) {
-	f := &platform.Fake{Trusted: true, Frontmost: prevApp}
-	s, _, tm, k := klipyService(t, f)
-	if r, err := s.PasteSquare(context.Background(), k); err != nil || !r.Pasted {
-		t.Fatalf("PasteSquare = %+v, %v", r, err)
-	}
-	path := stagedPath(t, f)
-	if len(tm.d) != 1 || tm.d[0] != KlipyPasteGrace {
-		t.Fatalf("After calls = %v, want one of %v", tm.d, KlipyPasteGrace)
-	}
-	tm.fn[0]()
-	if exists(filepath.Dir(path)) {
-		t.Error("Klipy square dir still there after the grace timer ran")
-	}
-}
-
 // recentsRecorder is ActionService.Recents for tests: it records provider:id per Touch.
 type recentsRecorder struct {
 	keys []string
@@ -1331,9 +1285,8 @@ func TestDownloadDeletedFolder(t *testing.T) {
 	}
 }
 
-// RELS-04: until KlipyFileActionsCleared, every Klipy file action is refused before any staging,
-// HTTP or pasteboard call; text actions still work.
-func TestGatedKlipyFileActions(t *testing.T) {
+// KLPY-01: every file action works on a Klipy item, as on GIPHY.
+func TestKlipyItemsRunEveryAction(t *testing.T) {
 	ctx := context.Background()
 	for name, run := range map[string]func(*ActionService, provider.Gif) error{
 		"copy":        func(s *ActionService, g provider.Gif) error { _, err := s.Copy(ctx, g); return err },
@@ -1344,27 +1297,22 @@ func TestGatedKlipyFileActions(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := &platform.Fake{Trusted: true, Frontmost: prevApp}
-			s, fx, _, k := klipyService(t, f)
-			s.KlipyFileActions = false
+			s, _, k := klipyService(t, f)
 			dl := t.TempDir()
 			s.DownloadsDir = func() string { return dl }
-			if err := run(s, k); actionKind(err) != "klipy_gated" {
-				t.Fatalf("err = %v, want kind klipy_gated", err)
+			if err := run(s, k); err != nil {
+				t.Fatal(err)
 			}
-			staged, _ := os.ReadDir(fx.dir)
 			saved, _ := os.ReadDir(dl)
-			if len(staged)+len(saved) != 0 || fx.hits.Load() != 0 || len(f.Calls) != 0 {
-				t.Errorf("gated %s: %d staged, %d saved, %d requests, calls %q; want none", name, len(staged), len(saved), fx.hits.Load(), f.Calls)
+			if name == "download" {
+				if len(saved) != 1 {
+					t.Errorf("%d files saved, want 1", len(saved))
+				}
+				return
+			}
+			if !exists(stagedPath(t, f)) {
+				t.Error("no staged file on the pasteboard")
 			}
 		})
-	}
-}
-
-func TestGatedKlipyTextStillWorks(t *testing.T) {
-	f := &platform.Fake{}
-	s, _, _, k := klipyService(t, f)
-	s.KlipyFileActions = false
-	if r, err := s.CopyText(context.Background(), k, "link"); err != nil || r.Message != "Copied link" {
-		t.Errorf("CopyText(klipy, link) while gated = %+v, %v", r, err)
 	}
 }

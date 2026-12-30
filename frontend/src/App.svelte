@@ -32,6 +32,7 @@
     setFavorite,
     setLastProvider,
     showDownload,
+    snapshot,
     trending,
     undoLibrary,
     type Gif,
@@ -45,12 +46,12 @@
     type UpdateStatus,
   } from './lib/api';
   import { updateToastText } from './lib/update';
-  import { actionErrorText, downloadedText, errorState, klipyGatedText, libraryErrorText, pagingMessage, providerName, revokedMessage } from './lib/errors';
+  import { actionErrorText, downloadedText, errorState, libraryErrorText, pagingMessage, providerName, revokedMessage } from './lib/errors';
   import { buildActions, type ActionId, type ActionRow } from './lib/actions';
   import { move, nearEnd, routeKey } from './lib/grid';
   import { flatItems, moveSectioned, sections } from './lib/library';
   import { placeInDetails, placeMenu } from './lib/popover';
-  import { colsFor, effectiveAction, shortLabel, skeletonCount, tileHeight } from './lib/prefs';
+  import { actionFor, colsFor, shortLabel, skeletonCount, tileHeight } from './lib/prefs';
   import { CHIP_MAX, SAVE_IDLE_MS, chipsVisible, shouldSave } from './lib/searches';
   import { applyTheme } from './lib/theme';
   import { CLIPS_ACCESS_MAILTO, LIBRARY_TABS, SLOTS, libraryTab, slotById, type LibraryId, type SlotId } from './lib/providers';
@@ -71,7 +72,6 @@
   const CROP_BUSY_MS = 300; // a square crop shows its busy state only if it is still running then (D-16)
   const LIBRARY_SKELETON_MS = 300; // a library read slower than this shows the S2 skeleton
   const FAVORITE_TOAST_MS = 2000;
-  const KLIPY_GATED_TOAST_MS = 2000; // T11
   // Reduce Motion follows macOS live (WebKit tracks it); no separate toggle (D-12).
   const motionQuery = matchMedia('(prefers-reduced-motion: reduce)');
   let reducedMotion = $state(motionQuery.matches);
@@ -115,8 +115,9 @@
   // Provider parameters of the last snapshot; a change marks every provider tab stale.
   const paramsOf = (s: SettingsSnapshot) => [s.giphyRating, s.pageSize, s.giphyLang, s.klipyCountry].join('|');
   let params = untrack(() => paramsOf(initial));
-  // The latest settings: ↵/⌘↵ choices and the Klipy gate (RELS-04).
+  // The latest settings, with the ↵/⌘↵ choices.
   let prefs = $state(untrack(() => initial));
+  let settingsEvents = 0; // settings:changed count, so a slower snapshot read never overwrites a newer one
   function onSettings(s: SettingsSnapshot) {
     prefs = s;
     applyTheme(s.theme);
@@ -179,6 +180,9 @@
   const favKeys = $derived(new Set(library?.favorites.map((e) => keyOf(e.gif)) ?? []));
   // What the selection indexes: the library's flat item list, or the provider grid.
   const items = $derived(libTab ? libItems : cur.items);
+  // What ↵ and ⌘↵ run on the selected item.
+  const primary = $derived(actionFor(prefs.primaryAction as ActionId, 'copy', items[selected]));
+  const secondary = $derived(actionFor(prefs.secondaryAction as ActionId, 'paste', items[selected]));
   const libName = $derived(libTab ? libraryTab(libTab).label : '');
   const detail = $derived(detailsOpen ? items[selected] : undefined);
 
@@ -239,9 +243,16 @@
   });
 
   const byId = (list: ProviderStatus[]) => Object.fromEntries(list.map((p) => [p.id, p]));
+  // One retry: without statuses the panel stays blank (02 IN-06).
+  // shortcut: a bridge that fails twice still leaves it blank; add a message with Try Again if that is ever seen.
+  const fetchProviders = () => providers().catch(providers);
   async function refreshProviders() {
     const before = clipsState;
-    statuses = byId(await providers());
+    const list = await fetchProviders().catch(() => null);
+    if (!list) return; // keep what is shown; the next providers:changed reads again
+    statuses = byId(list);
+    // A setup card that goes away takes its focused field with it: keys would reach nothing.
+    tick().then(() => !card && document.activeElement === document.body && input.focus());
     // IN-04: Clips just became enabled, so an error stored before (e.g. GIPHY offline at boot) is stale.
     // Only on enabled: clearing on 'unknown' would re-probe after every failed probe.
     if (clipsEnabled && clipsState !== before && states.clips.status === 'error') setResults('clips', null, null);
@@ -252,21 +263,25 @@
 
   // Choosing Clips while its result is unknown re-probes once (S2 skeleton meanwhile);
   // a repeat failure shows that error for "GIPHY Clips". Enabled loads via refreshProviders.
-  let rechecking = false;
+  // 02 IN-04: a saved key replaces the result set (seq), so an older call's answer is for the old key:
+  // it is dropped and does not hold up the new key's re-check.
+  let rechecking = -1; // the seq of the re-check in flight
   async function recheckClips() {
-    if (rechecking) return;
-    rechecking = true;
     const s = states.clips;
+    const mine = s.seq;
+    if (rechecking === mine) return;
+    rechecking = mine;
     s.status = 'idle';
     s.err = null;
     try {
       if ((await checkClips()) === 'enabled') await refreshProviders();
     } catch (e) {
+      if (mine !== s.seq) return;
       s.status = 'error';
       s.err = providerError(e) ?? { kind: 'http', provider: 'clips' };
       now = s.errAt = Date.now();
     } finally {
-      rechecking = false;
+      if (rechecking === mine) rechecking = -1;
     }
   }
 
@@ -283,6 +298,9 @@
       keepStatus = false;
       needsAccessibility = false;
       refreshLibrary(); // a copy or paste while hidden may have changed Recents
+      // Registering the hotkey at launch emits no settings:changed, so the first snapshot can be too old.
+      const seen = settingsEvents;
+      snapshot().then((s) => seen === settingsEvents && onSettings(s), () => {});
       if (!libTab && states[active].stale) show(active);
       if (card) setup?.focus();
       else {
@@ -290,9 +308,11 @@
         input.select();
       }
     });
-    Events.On('panel:status', (e) => setStatus(String(e.data)));
     Events.On('providers:changed', refreshProviders);
-    Events.On('settings:changed', (e) => onSettings(e.data as SettingsSnapshot));
+    Events.On('settings:changed', (e) => {
+      settingsEvents++;
+      onSettings(e.data as SettingsSnapshot);
+    });
     // T12: once per version per launch; an action toast survives panel:show, so one set while the
     // panel is hidden is seen at the next open and clears on the next keystroke (D-29).
     Events.On('update:status', (e) => {
@@ -307,7 +327,7 @@
       if (wasVisible && libTab === tab) hide();
       else switchLib(tab);
     });
-    const [list, last] = await Promise.all([providers(), lastProvider()]);
+    const [list, last] = await Promise.all([fetchProviders(), lastProvider().catch(() => '')]); // '' = GIPHY
     const st = byId(list);
     // Persisted slot; first run (or Clips without a GIPHY key) opens on GIPHY. Set with statuses in one step.
     active = SLOTS.some((s) => s.id === last) && !(last === 'clips' && !st.giphy?.configured) ? (last as SlotId) : 'giphy';
@@ -349,12 +369,13 @@
   // did not start a probe; refreshProviders shows Clips when the probe lands.
   async function bootClips() {
     const s = states.clips;
+    const mine = s.seq;
     s.status = 'idle';
     s.err = null;
     try {
       await trending('giphy', '');
     } catch (e) {
-      if (active !== 'clips' || clipsEnabled) return;
+      if (mine !== s.seq || active !== 'clips' || clipsEnabled) return;
       // No probe will run: show GIPHY's error here (a rejected key gets the Go to GIPHY message).
       s.status = 'error';
       s.err = providerError(e) ?? { kind: 'http', provider: 'giphy' };
@@ -504,9 +525,9 @@
 
   // S1c: the card gives way at once to that provider's trending page (seeded by verification).
   async function keySaved(p: 'giphy' | 'klipy') {
+    if (p === 'giphy') setResults('clips', null, null); // Clips use this key: drop the old key's results and errors, before Clips can load again
     await refreshProviders();
     if (p === active) query = '';
-    if (p === 'giphy') setResults('clips', null, null); // Clips use this key: drop the old key's results and errors
     setResults(p, null, null);
     runFirst(p, '');
     const text = `${slotById(p).keyLabel} key saved`;
@@ -591,16 +612,20 @@
 
   // Every routed key is preventDefault-ed: arrows must not move the caret, and an Esc the page
   // lets through would reach the native panel's cancelOperation.
-  // ⌘⌫ and ⌘Z are the exception: they are captured only when they act (a library item is selected;
-  // an Undo toast is visible), so otherwise they stay native editing and undo in the input (Pitfall 10).
+  // ⌘⌫ and ⌘Z are the exception: they are captured only when they act (a library item is selected
+  // and nothing is left of the caret; an Undo toast is visible), so otherwise they stay native editing
+  // and undo in the input (Pitfall 10).
   function onKeydown(e: KeyboardEvent) {
     const a = routeKey(e);
     // A printable key closes Details and goes on to the input as usual.
     if (detail && a === 'none' && e.key.length === 1 && !e.metaKey && !e.ctrlKey) detailsOpen = false;
     if (a === 'none') return;
     if (chip >= 0 && chipKey(a)) return e.preventDefault();
-    if (a === 'remove' && !(libTab && items[selected])) return;
-    if (a === 'undo' && !undoVisible()) return;
+    // 03 IN-02: ⌘⌫ acts only with the caret at the start of the focused field (the search input or the
+    // menu filter), and ⌘Z from the menu filter only while it is empty; otherwise both edit the text.
+    const field = e.target as HTMLInputElement;
+    if (a === 'remove' && !(libTab && items[selected] && field.selectionStart === 0 && field.selectionEnd === 0)) return;
+    if (a === 'undo' && !(undoVisible() && (field === input || !field.value))) return;
     e.preventDefault();
     switch (a) {
       case 'left':
@@ -641,7 +666,7 @@
           else if (a === 'copy' && !libTab && errView?.tryAgain) retry();
           return;
         }
-        runAction(effectiveAction(items[selected], a === 'copy' ? 'primary' : 'secondary', prefs));
+        runAction(a === 'copy' ? primary : secondary);
         return;
       case 'copyLink':
       case 'copyMarkdown':
@@ -660,8 +685,9 @@
         } else hide(); // no-op in the server build; nothing here depends on it
         return;
       case 'reveal':
-        // Show in Finder while the download toast is up; otherwise captured and ignored (never reloads).
+        // Show in Finder: the toast's action, or the last download once the toast is gone (nothing yet: Go refuses).
         if (toastAction?.hint === '⌘R') runToastAction();
+        else showDownload().catch(noop);
         return;
       // 'tab': bound, no effect; slot1–slot4: onMainKeydown.
     }
@@ -723,9 +749,8 @@
       tab: libTab ?? 'provider',
       inDetails,
       favorited: favKeys.has(keyOf(g)),
-      gated: !prefs.klipyFileActions,
-      primary: effectiveAction(g, 'primary', prefs),
-      secondary: effectiveAction(g, 'secondary', prefs),
+      primary,
+      secondary,
     });
     menuOpen = true;
     await tick(); // measure the rendered menu, then place it before the browser paints
@@ -909,7 +934,6 @@
   function actionFailed(err: unknown, g: Gif, action: 'copy' | 'download' | 'text' = 'copy') {
     const kind = actionError(err)?.kind ?? '';
     if (kind === 'busy') setStatus('');
-    else if (kind === 'klipy_gated') setStatus(klipyGatedText, '', null, KLIPY_GATED_TOAST_MS);
     else setStatus(actionErrorText(kind, g, action, downloadFolder), 'error');
   }
 
@@ -918,7 +942,6 @@
   async function downloadItem() {
     const g = items[selected];
     if (copying || !g) return;
-    if (g.provider === 'klipy' && !prefs.klipyFileActions) return setStatus(klipyGatedText, '', null, KLIPY_GATED_TOAST_MS); // T11
     copying = overlay = true;
     setStatus('Downloading…');
     try {
@@ -1061,7 +1084,7 @@
         <!-- waiting for Providers() -->
       {:else if card}
         {#key `${active}:${cardMessage}`}
-          <SetupCard bind:this={setup} {slot} initialMessage={cardMessage} onsaved={keySaved} ontryfiner={tryFiner} />
+          <SetupCard bind:this={setup} {slot} initialMessage={cardMessage} openHotkey={prefs.hotkeys.open} onsaved={keySaved} ontryfiner={tryFiner} />
         {/key}
       {:else if active === 'clips' && !giphyKey}
         <StateMessage
@@ -1156,11 +1179,12 @@
     <ActionMenu bind:this={menu} rows={menuRows} {...menuAt} onrun={runAction} onclose={closeMenu} />
   {/if}
 
+  <!-- With filter text ⌘⌫ edits it, so the library's Remove hint is not offered. -->
   <Footer
     {attribution}
-    hints={detail ? 'details' : libTab ? (items[selected] ? 'library' : 'none') : 'provider'}
-    primary={shortLabel(effectiveAction(items[selected], 'primary', prefs))}
-    secondary={shortLabel(effectiveAction(items[selected], 'secondary', prefs))}
+    hints={detail ? 'details' : libTab && !items[selected] ? 'none' : libTab && !query ? 'library' : 'provider'}
+    primary={shortLabel(primary)}
+    secondary={shortLabel(secondary)}
     text={footerCenter}
     {tone}
     {needsAccessibility}

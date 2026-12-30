@@ -4,14 +4,22 @@
   import { onMount, tick, untrack } from 'svelte';
   import { hide, openExternal, providerError, saveKey } from '../lib/api';
   import { keyMessage } from '../lib/errors';
+  import { glyphs } from '../lib/hotkeys';
   import type { Slot } from '../lib/providers';
 
   let {
     slot,
     initialMessage = '',
+    openHotkey,
     onsaved,
     ontryfiner,
-  }: { slot: Slot; initialMessage?: string; onsaved: (p: 'giphy' | 'klipy') => void; ontryfiner: () => void } = $props();
+  }: {
+    slot: Slot;
+    initialMessage?: string;
+    openHotkey: string | undefined; // empty when macOS refused to register it
+    onsaved: (p: 'giphy' | 'klipy') => void;
+    ontryfiner: () => void;
+  } = $props();
 
   const COPY = {
     giphy: {
@@ -56,8 +64,8 @@
       message = keyMessage(providerError(err), label, Date.now());
       verifying = false;
       await tick();
-      field.focus();
-      field.select();
+      field?.focus();
+      field?.select();
     }
   }
 
@@ -92,7 +100,7 @@
   <div class="steps">
     <p>{copy.step1}</p>
     <p>{copy.step2}</p>
-    <p>3. Reopen Gifsmith with ⌃⌥⌘G, paste the key here, and press Save Key.</p>
+    <p>3. Reopen Gifsmith {#if openHotkey}with <span class="combo">{glyphs(openHotkey)}</span>{:else}from the menu bar{/if}, paste the key here, and press Save Key.</p>
   </div>
   <form class="row" onsubmit={submit}>
     <input
@@ -138,11 +146,11 @@
 </div>
 
 <style>
-  /* 560, not UI-SPEC's 456: at 456 the steps wrap and the card ran 21px into the footer, and
-     K2–K6 overflowed the one-line message slot. At 560 they fit on one line (K6 is 493px). */
+  /* 576: every step 3 variant stays on one 21px line (the longest, with ⌃⌥⇧⌘Space, is about 513px
+     of 528px) and K2–K6 fit the one-line message slot. Much narrower wraps into the footer. */
   .card {
     box-sizing: border-box;
-    width: 560px;
+    width: 576px;
     margin: 24px auto 0;
     padding: 24px;
     border-radius: 12px;
@@ -163,6 +171,9 @@
     flex-direction: column;
     gap: 4px;
     margin: 16px 0;
+  }
+  .combo {
+    white-space: nowrap;
   }
   .row {
     display: flex;

@@ -2,17 +2,20 @@
   // ⌘K action menu (UI-SPEC "Action menu popover" / "Action menu behavior", D-01..D-04). Rows come
   // from lib/actions.ts and run through App's dispatcher via onrun; ⌘ shortcuts bubble up to App.
   import { filterActions, type ActionId, type ActionRow } from '../lib/actions';
+  import { MENU_W } from '../lib/popover';
 
   let {
     rows,
     left,
     top,
+    width = MENU_W,
     onrun,
     onclose,
   }: {
     rows: ActionRow[];
     left: number;
     top: number;
+    width?: number;
     onrun: (id: ActionId) => void;
     onclose: () => void;
   } = $props();
@@ -34,6 +37,15 @@
   }
   export function height() {
     return root.offsetHeight;
+  }
+
+  // Only a pointer that moved takes the highlight: when ↓ scrolls the list, WebKit reports a mouse move
+  // at the same place for the row now under it. The first report only says where the pointer is.
+  let at = '';
+  function point(e: MouseEvent, i: number) {
+    const p = `${e.screenX},${e.screenY}`;
+    if (at && p !== at) hi = i;
+    at = p;
   }
 
   function onkeydown(e: KeyboardEvent) {
@@ -61,7 +73,7 @@
   }
 </script>
 
-<div class="menu" role="dialog" aria-label="Actions" style="left: {left}px; top: {top}px" bind:this={root}>
+<div class="menu" role="dialog" aria-label="Actions" style="left: {left}px; top: {top}px; width: {width}px" bind:this={root}>
   <div class="filter">
     <input
       bind:this={field}
@@ -77,7 +89,9 @@
       aria-activedescendant={shown[hi] ? `action-${shown[hi].id}` : undefined}
     />
   </div>
-  <div class="list" id="action-list" role="listbox" aria-label="Actions">
+  <!-- The list notes the pointer too, so resting on a separator still counts as where it was. -->
+  <!-- svelte-ignore a11y_interactive_supports_focus -->
+  <div class="list" id="action-list" role="listbox" aria-label="Actions" onmousemove={(e) => (at = `${e.screenX},${e.screenY}`)}>
     {#each shown as r, i (r.id)}
       {#if !filtering && i > 0 && r.group !== shown[i - 1].group}
         <div class="sep" aria-hidden="true"></div>
@@ -94,7 +108,7 @@
         tabindex="-1"
         aria-selected={i === hi}
         aria-keyshortcuts={r.keys || undefined}
-        onmousemove={() => (hi = i)}
+        onmousemove={(e) => point(e, i)}
         onclick={() => onrun(r.id)}
       >
         <span class="label">{r.label}</span>
@@ -111,7 +125,6 @@
     position: fixed;
     z-index: 10;
     box-sizing: border-box;
-    width: 320px;
     background: var(--bg);
     border: 1px solid var(--hairline);
     border-radius: 12px;

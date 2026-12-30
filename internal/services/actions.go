@@ -17,7 +17,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"gifsmith/internal/imaging"
@@ -29,9 +28,6 @@ import (
 // PasteDelay is the wait between hiding the panel (or reactivating the previous app) and ⌘V.
 const PasteDelay = 80 * time.Millisecond
 
-// KlipyPasteGrace is how long a pasted Klipy file stays for the target app to read it (D-19).
-const KlipyPasteGrace = 30 * time.Second
-
 type Result struct {
 	Copied             bool   `json:"copied"`
 	Pasted             bool   `json:"pasted"`
@@ -39,48 +35,38 @@ type Result struct {
 	Message            string `json:"message"`
 }
 
-// KlipyFileActionsCleared records Klipy's written clearance for file actions (Copy, Paste, Download,
-// Copy/Paste Square), which keep a copy of KLIPY media; see 04-KLIPY-EMAIL.md. It is never a pref
-// and has no UI: flip it only after that written answer, in a rebuild and release.
-const KlipyFileActionsCleared = false
-
 type ActionService struct {
 	Platform platform.Platform
 	Staging  *staging.Store
 	Hide     func()
 	Previous func() platform.App
-	Sleep    func(time.Duration)         // nil means time.Sleep
-	After    func(time.Duration, func()) // nil means time.AfterFunc
+	Sleep    func(time.Duration) // nil means time.Sleep
 	// DownloadsDir is the download folder, read at each Download (SettingsService.DownloadDir).
 	DownloadsDir func() string
 	// HideFilenames names downloads gifsmith-{id} instead of the title slug; nil means off.
 	HideFilenames func() bool
-	// KlipyFileActions lets file actions run on Klipy items; main sets it from KlipyFileActionsCleared.
-	KlipyFileActions bool
 	// Recents records every successful copy or paste (D-07); nil records nothing.
 	Recents      interface{ Touch(provider.Gif) error }
-	busy         sync.Mutex    // one action at a time: no racing pasteboard writes, no double ⌘V
-	gen          atomic.Uint64 // bumped on every clipboard write; a Klipy timer deletes only if unchanged
-	lastDownload string        // the file Show in Finder reveals; guarded by busy
+	busy         sync.Mutex // one action at a time: no racing pasteboard writes, no double ⌘V
+	lastDownload string     // the file Show in Finder reveals; guarded by busy
 }
 
-// stage downloads g, puts its file URL on the pasteboard and returns the staged path. Older
+// stage downloads g and puts its file URL on the pasteboard. Older
 // staged files are swept only after that succeeds: until then the clipboard may point at one.
-func (a *ActionService) stage(ctx context.Context, g provider.Gif) (string, error) {
+func (a *ActionService) stage(ctx context.Context, g provider.Gif) error {
 	path, err := a.Staging.Fetch(ctx, g)
 	if err != nil {
 		log.Printf("stage %s: %v", g.Provider, err)
-		return "", stageErr(err)
+		return stageErr(err)
 	}
 	if err := a.Platform.CopyFile(path); err != nil {
 		log.Printf("stage %s: pasteboard: %v", g.Provider, err)
-		return "", actionErr("copy_failed")
+		return actionErr("copy_failed")
 	}
-	a.gen.Add(1)
 	if err := a.Staging.Sweep(path); err != nil {
 		log.Printf("staging sweep: %v", err)
 	}
-	return path, nil
+	return nil
 }
 
 // stageErr maps the staging sentinels to action kinds (they never carry a URL either).
@@ -98,27 +84,14 @@ func stageErr(err error) error {
 	return actionErr("download_failed")
 }
 
-// gated refuses a Klipy file action until KlipyFileActions (RELS-04): checked before the busy lock,
-// staging, HTTP or the pasteboard. Text actions (links, Markdown) never call it.
-func (a *ActionService) gated(g provider.Gif) error {
-	if g.Provider == provider.Klipy && !a.KlipyFileActions {
-		log.Printf("klipy file action refused (not cleared)")
-		return actionErr("klipy_gated")
-	}
-	return nil
-}
-
 // Copy puts the selected GIF (a Clip's MP4) on the clipboard as a file. The panel stays open:
 // the frontend shows the confirmation, then hides it.
 func (a *ActionService) Copy(ctx context.Context, g provider.Gif) (Result, error) {
-	if err := a.gated(g); err != nil {
-		return Result{}, err
-	}
 	if !a.busy.TryLock() {
 		return Result{}, ErrBusy
 	}
 	defer a.busy.Unlock()
-	if _, err := a.stage(ctx, g); err != nil {
+	if err := a.stage(ctx, g); err != nil {
 		return Result{}, err
 	}
 	log.Printf("copy: staged and copied")
@@ -132,9 +105,6 @@ func (a *ActionService) Copy(ctx context.Context, g provider.Gif) (Result, error
 // Paste copies the GIF, hides the panel and posts one ⌘V to the previous app.
 // Without Accessibility it only copies and keeps the panel open with instructions.
 func (a *ActionService) Paste(ctx context.Context, g provider.Gif) (Result, error) {
-	if err := a.gated(g); err != nil {
-		return Result{}, err
-	}
 	if !a.busy.TryLock() {
 		return Result{}, ErrBusy
 	}
@@ -143,36 +113,9 @@ func (a *ActionService) Paste(ctx context.Context, g provider.Gif) (Result, erro
 	if g.IsClip {
 		msg = "Pasted MP4"
 	}
-	var path string
-	r, err := a.paste(func() (err error) { path, err = a.stage(ctx, g); return err }, msg)
+	r, err := a.paste(func() error { return a.stage(ctx, g) }, msg)
 	a.recentIf(r, g, "paste")
-	if r.Pasted && g.Provider == provider.Klipy {
-		a.expire(path)
-	}
 	return r, err
-}
-
-// expire deletes a pasted Klipy file KlipyPasteGrace after ⌘V (D-19: Klipy media is not retained),
-// unless the clipboard was written since: a newer copy of the same GIF reuses the same directory.
-// The caller holds busy, so gen is this paste's generation.
-func (a *ActionService) expire(path string) {
-	dir, gen := filepath.Dir(path), a.gen.Load()
-	after := a.After
-	if after == nil {
-		after = func(d time.Duration, f func()) { time.AfterFunc(d, f) }
-	}
-	after(KlipyPasteGrace, func() {
-		// busy keeps a copy from re-staging dir between the check and the removal.
-		// shortcut: a keypress landing in the microseconds this holds busy is refused as busy; fine at this rate.
-		a.busy.Lock()
-		defer a.busy.Unlock()
-		if a.gen.Load() != gen {
-			return
-		}
-		if err := a.Staging.Remove(dir); err != nil {
-			log.Printf("klipy grace delete: %v", err)
-		}
-	})
 }
 
 // paste runs put (which fills the clipboard), then hides the panel and posts one ⌘V to the
@@ -285,7 +228,6 @@ func (a *ActionService) putText(g provider.Gif, kind string) error {
 		log.Printf("copy text %s %s: %v", g.Provider, kind, err)
 		return actionErr("copy_failed")
 	}
-	a.gen.Add(1)
 	// The clipboard no longer points at a staged file, so none is kept (D-17).
 	if err := a.Staging.Clear(); err != nil {
 		log.Printf("staging clear: %v", err)
@@ -418,9 +360,6 @@ type DownloadResult struct {
 // Download saves the selected GIF (a Clip's MP4) into the download folder; the panel stays open.
 // It never goes through staging, the pasteboard or Recents (D-17, D-07).
 func (a *ActionService) Download(ctx context.Context, g provider.Gif) (DownloadResult, error) {
-	if err := a.gated(g); err != nil {
-		return DownloadResult{}, err
-	}
 	if !a.busy.TryLock() {
 		return DownloadResult{}, ErrBusy
 	}
@@ -473,14 +412,11 @@ const (
 // CopySquare puts a center-cropped square copy of the GIF on the clipboard as a file (D-16).
 // The panel stays open: the frontend shows the confirmation, then hides it.
 func (a *ActionService) CopySquare(ctx context.Context, g provider.Gif) (Result, error) {
-	if err := a.gated(g); err != nil {
-		return Result{}, err
-	}
 	if !a.busy.TryLock() {
 		return Result{}, ErrBusy
 	}
 	defer a.busy.Unlock()
-	if _, err := a.stageSquare(ctx, g); err != nil {
+	if err := a.stageSquare(ctx, g); err != nil {
 		return Result{}, err
 	}
 	log.Printf("copy square: staged and copied")
@@ -490,40 +426,39 @@ func (a *ActionService) CopySquare(ctx context.Context, g provider.Gif) (Result,
 
 // stageSquare is stage for the square crop: download (capped), crop in memory, stage the square
 // file, put it on the pasteboard, then sweep everything else, including the downloaded original.
-func (a *ActionService) stageSquare(ctx context.Context, g provider.Gif) (string, error) {
+func (a *ActionService) stageSquare(ctx context.Context, g provider.Gif) error {
 	if g.IsClip { // a Clip is an MP4 (D-15)
-		return "", actionErr("not_allowed")
+		return actionErr("not_allowed")
 	}
 	if g.Size > SquareMaxBytes { // refused before any request; FetchMax caps the real size anyway
-		return "", actionErr("crop_too_large")
+		return actionErr("crop_too_large")
 	}
 	orig, err := a.Staging.FetchMax(ctx, g, SquareMaxBytes)
 	if err != nil {
 		log.Printf("square %s: %v", g.Provider, err)
 		if errors.Is(err, staging.ErrTooLarge) {
-			return "", actionErr("crop_too_large")
+			return actionErr("crop_too_large")
 		}
-		return "", stageErr(err)
+		return stageErr(err)
 	}
 	b, err := cropSquare(orig)
 	if err != nil {
 		log.Printf("square %s: crop: %v", g.Provider, err)
-		return "", actionErr("crop_failed")
+		return actionErr("crop_failed")
 	}
 	path, err := a.Staging.WriteDerived(g, "square", b)
 	if err != nil {
 		log.Printf("square %s: %v", g.Provider, err)
-		return "", stageErr(err)
+		return stageErr(err)
 	}
 	if err := a.Platform.CopyFile(path); err != nil {
 		log.Printf("square %s: pasteboard: %v", g.Provider, err)
-		return "", actionErr("copy_failed")
+		return actionErr("copy_failed")
 	}
-	a.gen.Add(1)
 	if err := a.Staging.Sweep(path); err != nil {
 		log.Printf("staging sweep: %v", err)
 	}
-	return path, nil
+	return nil
 }
 
 // cropSquare decodes the staged GIF at path and returns its square crop, encoded. The canvas size
@@ -649,21 +584,13 @@ func framePixels(r io.Reader) (int64, error) {
 	}
 }
 
-// PasteSquare copies the square GIF like CopySquare, then pastes it like Paste. A pasted Klipy
-// square file gets the same grace delete as a pasted Klipy GIF (D-19).
+// PasteSquare copies the square GIF like CopySquare, then pastes it like Paste.
 func (a *ActionService) PasteSquare(ctx context.Context, g provider.Gif) (Result, error) {
-	if err := a.gated(g); err != nil {
-		return Result{}, err
-	}
 	if !a.busy.TryLock() {
 		return Result{}, ErrBusy
 	}
 	defer a.busy.Unlock()
-	var path string
-	r, err := a.paste(func() (err error) { path, err = a.stageSquare(ctx, g); return err }, "Pasted square GIF")
+	r, err := a.paste(func() error { return a.stageSquare(ctx, g) }, "Pasted square GIF")
 	a.recentIf(r, g, "paste square")
-	if r.Pasted && g.Provider == provider.Klipy {
-		a.expire(path)
-	}
 	return r, err
 }

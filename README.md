@@ -5,7 +5,7 @@
 
 A macOS menu bar app for finding and sharing animated GIFs. Press a global hotkey (default **⌃⌥⌘G**), search, and copy or paste the GIF into the app you were using. Gifsmith is a port of the Raycast "GIF Search" extension for people who don't use Raycast.
 
-It needs macOS 13 or later on Apple silicon. It is built with Go, [Wails v3](https://v3.wails.io) (pinned to `v3.0.0-beta.30`) and Svelte 5.
+It needs macOS 13 or later on Apple silicon. It is built with Go, [Wails v3](https://v3.wails.io) (pinned to `v3.2.0`) and Svelte 5.
 
 ## Install
 
@@ -92,7 +92,6 @@ Gifsmith never replaces itself. If any check fails, it deletes the download and 
 
 ## Known limits
 
-- **Klipy file actions are turned off** until Klipy gives written clearance for the temporary local copy that copying a GIF needs. On Klipy results, ↵ copies the GIF's link and ⌘↵ pastes the link. Copy GIF, Paste GIF, the square variants and Download are hidden.
 - **GIPHY Clips needs an approved GIPHY key.** GIPHY grants Clips access only on request (clips@giphy.com). With an ordinary key, the Clips tab explains how to ask.
 - **Pasting needs Accessibility access** (Settings → General → Automatic paste). Copying always works without it. Without the permission, paste actions copy the GIF and tell you to press ⌘V.
 - **Paste is verified** in TextEdit, Notes, Mail and Messages. Slack, Discord, Telegram and browser text fields are not tested yet.
@@ -106,10 +105,10 @@ MIT. See [LICENSE](LICENSE), which also carries the MIT notice of the Raycast GI
 
 ## Build
 
-You need Go 1.25 or later (`go.mod` pins the 1.27.2 toolchain), pnpm, the Xcode command line tools and the matching Wails CLI:
+You need Go 1.26 or later (`go.mod` pins the 1.27.5 toolchain), pnpm, the Xcode command line tools and the matching Wails CLI:
 
 ```bash
-go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-beta.30
+go install github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0
 wails3 task darwin:package         # bin/gifsmith.app, ad-hoc signed
 wails3 task darwin:release:build   # bin/release: Developer ID-signed Gifsmith.app and DMG, verified
 wails3 task darwin:release         # the same, notarized and stapled (needs the gifsmith-notary keychain profile)

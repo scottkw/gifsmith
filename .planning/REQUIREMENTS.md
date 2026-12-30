@@ -38,9 +38,9 @@
 
 ### Klipy
 
-- [ ] **KLPY-01**: User can copy, paste, square-crop and download Klipy GIFs as files, exactly as with GIPHY
+- [x] **KLPY-01**: User can copy, paste, square-crop and download Klipy GIFs as files, exactly as with GIPHY
 - [ ] **KLPY-02**: User can drag Klipy GIFs out and copy them from menu bar Recents, exactly as with GIPHY
-- [ ] **KLPY-03**: Klipy items marked as ads show an "Ad" label and stay in their original position
+- [x] **KLPY-03**: Klipy items marked as ads show an "Ad" label and stay in their original position
 
 ### GIPHY compliance
 
@@ -51,15 +51,15 @@
 
 ### Fixes
 
-- [ ] **FIXS-01**: Switching tabs or typing during a search never raises a cancelled-search error (the 18-backstops UAT script passes 20 runs in a row)
-- [ ] **FIXS-02**: The launch-at-login checkbox shows the real macOS state when it changes while Settings is open
-- [ ] **FIXS-03**: The setup card shows the user's current Open hotkey after a rebind
+- [x] **FIXS-01**: Switching tabs or typing during a search never raises a cancelled-search error (the 18-backstops UAT script passes 20 runs in a row)
+- [x] **FIXS-02**: The launch-at-login checkbox shows the real macOS state when it changes while Settings is open
+- [x] **FIXS-03**: The setup card shows the user's current Open hotkey after a rebind
 - [ ] **FIXS-04**: All 30 Info findings in 04-REVIEW are closed (fixed, already fixed, or accepted where the finding itself asks for no change), and the dead `panel:status` listener is gone
 - [ ] **FIXS-05**: The Info findings still open from the Phase 2 and Phase 3 reviews (up to 16, listed in 02-REVIEW-DISPOSITION and 03-REVIEW-DISPOSITION) are closed on the same terms as FIXS-04
 
 ### Platform and release
 
-- [ ] **RELS-08**: App runs on Wails v3.2.0 (Go module, CLI and @wailsio/runtime all pinned to it) and the v1.0 native checks pass again
+- [x] **RELS-08**: App runs on Wails v3.2.0 (Go module, CLI and @wailsio/runtime all pinned to it) and the v1.0 native checks pass again
 - [ ] **RELS-09**: User on 1.0.1 can update to a signed, notarized 1.1.0 through the in-app update check
 
 ## Supersedes v1.0
@@ -105,19 +105,19 @@
 | MENU-01 | Phase 8 | Pending |
 | MENU-02 | Phase 8 | Pending |
 | MENU-03 | Phase 8 | Pending |
-| KLPY-01 | Phase 5 | Pending |
+| KLPY-01 | Phase 5 | Complete |
 | KLPY-02 | Phase 8 | Pending |
-| KLPY-03 | Phase 5 | Pending |
+| KLPY-03 | Phase 5 | Complete |
 | GPHY-01 | Phase 7 | Pending |
 | GPHY-02 | Phase 7 | Pending |
 | GPHY-03 | Phase 7 | Pending |
 | GPHY-04 | Phase 7 | Pending |
-| FIXS-01 | Phase 5 | Pending |
-| FIXS-02 | Phase 5 | Pending |
-| FIXS-03 | Phase 5 | Pending |
+| FIXS-01 | Phase 5 | Complete |
+| FIXS-02 | Phase 5 | Complete |
+| FIXS-03 | Phase 5 | Complete |
 | FIXS-04 | Phase 9 | Pending |
 | FIXS-05 | Phase 9 | Pending |
-| RELS-08 | Phase 5 | Pending |
+| RELS-08 | Phase 5 | Complete |
 | RELS-09 | Phase 9 | Pending |
 
 **Coverage:**

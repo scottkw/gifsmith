@@ -21,7 +21,7 @@
 
 **Milestone Goal:** Get a GIF into any app by dragging it, find the right one faster, and clear the v1.0 leftovers.
 
-- [ ] **Phase 5: Stable Base & Klipy File Actions** - Wails v3.2.0, the three known v1.0 bugs fixed, and Klipy GIFs copied, pasted, cropped and downloaded like GIPHY ones
+- [x] **Phase 5: Stable Base & Klipy File Actions** - Wails v3.2.0, the three known v1.0 bugs fixed, and Klipy GIFs copied, pasted, cropped and downloaded like GIPHY ones (completed 2026-12-30)
 - [ ] **Phase 6: Drag-Out** - Drag a GIF from the panel into another app, starting with a user-run go/no-go spike
 - [ ] **Phase 7: GIPHY Compliance & Request Budget** - GIPHY data is no longer cached or saved, existing favorites and recents are converted, and the user can see requests running low
 - [ ] **Phase 8: Preview, Suggestions & Menu Bar Recents** - Large preview on ⌘Y, past searches while typing, and recent GIFs one click away in the menu bar
@@ -45,9 +45,30 @@
   1. On Wails v3.2.0, the user repeats the v1.0 native checks and they pass: hotkey and typing with the previous app still focused, showing over a full-screen app, click-away and Esc, copy, ⌘Enter paste, tray menu, hotkey rebind and launch at login.
   2. The user can switch tabs or keep typing while a search is running and never sees a cancelled-search error (`scripts/uat/18-backstops.js` passes 20 runs in a row).
   3. With Settings open, turning Gifsmith's login item on or off in System Settings updates the launch-at-login checkbox. After rebinding the Open hotkey, the setup card shows the new one.
-  4. The user can copy, paste, square-crop and download a Klipy GIF as a file with the same keys and menu rows as GIPHY. No message or setting says Klipy files are unavailable, and staged Klipy files are still deleted promptly.
+  4. The user can copy, paste, square-crop and download a Klipy GIF as a file with the same keys and menu rows as GIPHY. No message or setting says Klipy files are unavailable, and staged Klipy files are deleted when GIPHY's are: on the next copy, at launch or at quit (changed 2026-12-29 from "still deleted promptly", so a second paste works as with GIPHY).
   5. Klipy items marked as ads show an "Ad" label and stay where Klipy put them.
-**Plans**: TBD
+**Plans:** 7/7 plans complete
+Plans:
+**Wave 1**
+- [x] 05-01-PLAN.md — Wails v3.2.0 in one commit with the tray crash fix, then the UAT harness fixes
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 05-02-PLAN.md — No cancelled-search error (FIXS-01) and the live hotkey on the setup card (FIXS-03)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [x] 05-03-PLAN.md — Launch-at-login checkbox follows macOS (FIXS-02)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [x] 05-04-PLAN.md — Klipy GIFs copy, paste, crop and download like GIPHY (KLPY-01)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [x] 05-05-PLAN.md — The Klipy flag is deleted from the panel and Go (KLPY-01)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [x] 05-06-PLAN.md — "Ad" label on Klipy ads (KLPY-03)
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [x] 05-07-PLAN.md — Full regression, then the user's native session on the signed dev build
 **UI hint**: yes
 
 **Native checks by the user**: Yes. Criterion 1, the login-item half of criterion 3, and a real Klipy copy and paste. One session on the signed dev build covers them.
@@ -77,7 +98,7 @@
 - **Plan 1 is the go/no-go spike.** A throwaway build drags one local GIF and one local MP4 out of the panel, and the user drops them into the target apps. No other drag code is written until the user records a go.
 - Fallbacks, in order: read the original mouse event (Wails' stored one or our own monitor), make the panel transparent instead of hiding it, drag from the Details pane only, drop the feature. The last two do not meet DRAG-01 as written, so they need the user's decision.
 - `HideOnFocusLost` stays on. A `RegisterHook` on `WindowLostFocus` that cancels only during a drag holds it back. This was checked in the beta.30 source; check it again on 3.2.0. Ignore the places in the research that turn the option off.
-- Drags use their own staging folder, so they never delete the clipboard's file. Klipy drag files are deleted promptly, but must last long enough for the target app to read them and for the quick second drag in criterion 4.
+- Drags use their own staging folder, so they never delete the clipboard's file. Klipy drag files follow the same rule as GIPHY ones (changed 2026-12-29), and must last long enough for the target app to read them and for the quick second drag in criterion 4.
 - The user's GIPHY key is not approved for Clips, so Clips drag can only be checked natively with a local MP4.
 **Research flag**: Highest care. Starting an AppKit drag from a panel that never takes focus is unproven.
 
@@ -92,7 +113,25 @@
   3. After updating from 1.0.1, the user finds every favorite and recent still there, in the same order. For GIPHY and Clips, the files on disk hold only IDs and Gifsmith's own data.
   4. Favorites and Recents fetch GIPHY details when needed, up to 100 GIFs per request, and every action then works as before. GIPHY and Clips responses are not reused beyond the results on screen. Klipy and Finer Gifs entries still show without any requests.
   5. When details can't be fetched (offline, rate limited or removed by GIPHY), the user sees a placeholder with the reason and can retry or remove the entry. Nothing is deleted automatically.
-**Plans**: TBD
+**Plans:** 6 plans
+Plans:
+**Wave 1**
+
+- [ ] 07-01-PLAN.md — Request counter, the panel note and the Settings estimate, and the wasted requests removed
+- [ ] 07-02-PLAN.md — Placeholder building blocks and the user's GIPHY check script
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] 07-03-PLAN.md — No GIPHY caching in Go, lookup by ID, Clips re-check state
+
+**Wave 3** *(blocked on Wave 2 completion; merge 07-04 before 07-05)*
+
+- [ ] 07-04-PLAN.md — Favorites and Recents load from GIPHY, placeholders, filter, 10-minute refetch
+- [ ] 07-05-PLAN.md — Library files with IDs only, conversion with a 30-day backup, search text on recents
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [ ] 07-06-PLAN.md — Full regression, then the user's backup, copy test and native session
 **UI hint**: yes
 
 **Native checks by the user**: Some. The user runs the conversion on their own library and checks GIPHY favorites with their real key. The rest can be verified in the browser.
@@ -115,7 +154,30 @@
   3. While typing on any provider, the user sees matching past searches as chips, and the requests-left estimate does not change because of them. Tab runs the first one, Enter still acts on the selected GIF, and no chip is ever selected automatically.
   4. The menu bar icon has a Recents submenu, newest first and grouped by provider, that includes a GIF used moments ago. Clicking one copies it without opening the panel or pasting, and confirms it. If the copy fails, the panel opens and shows the error.
   5. Klipy GIFs can be dragged out and copied from the Recents submenu exactly like GIPHY ones.
-**Plans**: TBD
+**Plans**: 7 plans
+Plans:
+**Wave 1** *(needs neither Phase 6 nor 7)*
+
+- [ ] 08-01-PLAN.md — Past searches as chips while typing, Tab runs the first one
+- [ ] 08-02-PLAN.md — Recents submenu and menu bar text, from injected data
+
+**Wave 2** *(after 08-01; needs neither Phase 6 nor 7)*
+
+- [ ] 08-03-PLAN.md — ⌘Y preview: stepping, actions, position
+
+**Wave 3** *(after 08-03; needs neither Phase 6 nor 7)*
+
+- [ ] 08-04-PLAN.md — Preview loading and failure, Clips video, Reduce Motion with Play
+
+**Wave 4** *(needs Phase 7 merged: 07-01 to 07-05)*
+
+- [ ] 08-05-PLAN.md — Real recents in the menu, copy with one click
+- [ ] 08-06-PLAN.md — Failed menu copy in the panel, preview of entries without details
+
+**Wave 5** *(after 07-06; Phase 6 for the drag step)*
+
+- [ ] 08-07-PLAN.md — Full regression, then the user's session, about 10 minutes
+
 **UI hint**: yes
 
 **Native checks by the user**: Some. The Recents submenu (criterion 4) and Klipy drag and menu copy (criterion 5). Preview and suggestions can be verified in the browser.
@@ -159,7 +221,7 @@
 | 2. Providers, Search UI & First Run | v1.0 | 6/6 | Complete | 2026-10-17 |
 | 3. Action Pipeline & Library | v1.0 | 8/8 | Complete | 2026-10-18 |
 | 4. Settings, Shell Polish & Release | v1.0 | 8/8 | Complete | 2026-10-20 |
-| 5. Stable Base & Klipy File Actions | v1.1 | 0/TBD | Not started | - |
+| 5. Stable Base & Klipy File Actions | v1.1 | 7/7 | Complete    | 2026-12-30 |
 | 6. Drag-Out | v1.1 | 0/TBD | Not started | - |
 | 7. GIPHY Compliance & Request Budget | v1.1 | 0/TBD | Not started | - |
 | 8. Preview, Suggestions & Menu Bar Recents | v1.1 | 0/TBD | Not started | - |

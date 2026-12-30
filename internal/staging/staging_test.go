@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"gifsmith/internal/provider"
@@ -355,43 +356,6 @@ func TestClear(t *testing.T) {
 	}
 }
 
-func TestRemove(t *testing.T) {
-	s, base, _ := newStore(t, nil)
-	a, err := s.Fetch(context.Background(), gif(base, "office-1", "a"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := s.Fetch(context.Background(), gif(base, "office-2", "b"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Remove(filepath.Dir(a)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Dir(a)); !os.IsNotExist(err) {
-		t.Errorf("removed dir still there (err %v)", err)
-	}
-	if _, err := os.Stat(b); err != nil {
-		t.Errorf("other staged file gone: %v", err)
-	}
-	outside := t.TempDir()
-	victim := filepath.Join(outside, "keep.txt")
-	if err := os.WriteFile(victim, []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	for _, d := range []string{filepath.Join(s.Dir, "..", filepath.Base(outside)), outside, s.Dir, filepath.Join(s.Dir, "../x")} {
-		if err := s.Remove(d); !errors.Is(err, ErrNotAllowed) {
-			t.Errorf("Remove(%q) = %v, want ErrNotAllowed", d, err)
-		}
-	}
-	if _, err := os.Stat(victim); err != nil {
-		t.Errorf("file outside Dir removed: %v", err)
-	}
-	if _, err := os.Stat(b); err != nil {
-		t.Errorf("Remove(Dir) emptied the store: %v", err)
-	}
-}
-
 func TestFileStem(t *testing.T) {
 	g := provider.Gif{Title: "Office moment 1", ID: "office-1"}
 	for _, c := range []struct {
@@ -549,6 +513,41 @@ func TestSaveTraversalID(t *testing.T) {
 }
 
 // Invariant: the destination is a parameter; any folder gets the same naming and hide rule.
+// A quit mid-download leaves a temp file behind; the next Save removes it once it is an hour old.
+func TestSaveRemovesStaleParts(t *testing.T) {
+	s, base, _ := newStore(t, nil)
+	dir := t.TempDir()
+	old := time.Now().Add(-2 * time.Hour)
+	write := func(name string, mod time.Time) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, mod, mod); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	stale := write(".gifsmith-111.part", old)
+	kept := []string{
+		write(".gifsmith-222.part", time.Now()), // may still be downloading
+		write("gifsmith-333.part", old),
+		write(".gifsmith-444.gif", old),
+		write("notes.part", old),
+	}
+	if _, err := s.Save(context.Background(), gif(base, "office-1", ""), dir, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(stale); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("stale part file still there: %v", err)
+	}
+	for _, p := range kept {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("%s: %v", filepath.Base(p), err)
+		}
+	}
+}
+
 func TestSaveAnyFolderHideName(t *testing.T) {
 	s, base, _ := newStore(t, nil)
 	dir := filepath.Join(saveDir(t), "Chosen Folder")

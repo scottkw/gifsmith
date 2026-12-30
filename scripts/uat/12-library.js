@@ -5,7 +5,7 @@
 // Copies land in Recents (⌘6), grouped by provider in slot order, newest first; Recents renders
 // from the saved snapshot, so it still works while GIPHY is rate-limited. ⌘⇧F favorites (⌘5),
 // ⌘⌫ removes with a 5 s Undo (⌘Z), Clear Recents undoes as a whole, and ⌘⌫ / ⌘Z stay native
-// text editing on a provider tab.
+// text editing on a provider tab and in a filter being typed.
 const page = await browser.newPage();
 const fail = (msg) => {
   throw new Error("UAT FAIL: " + msg);
@@ -131,11 +131,26 @@ await page.locator("#tile-0[aria-selected=true]").waitFor({ timeout: 5000 });
 if ((await label(0)) !== "GIPHY moment 1, GIPHY") fail("Undo restored " + (await label(0)));
 if (await undoToast("Removed from Favorites").count()) fail("Undo toast still shown after Undo");
 
-// 6. Recents with a filter: ⌘⌫ removes the selected item and leaves the query alone; ⌘Z restores it.
+// 6. Recents with a filter: ⌘⌫ is text editing unless the caret is at the start, where it removes
+// the selected item and leaves the query alone; ⌘Z restores it.
 await recents();
 await input.fill("office");
 await page.locator(".header", { hasText: "Finer Gifs · 2" }).waitFor({ timeout: 5000 });
 if ((await page.locator(".tile").count()) !== 2) fail("office filter tiles");
+if ((await page.locator("footer .hints").innerText()).includes("Remove")) fail("the footer offers ⌘⌫ Remove while ⌘⌫ edits the filter");
+for (const [what, prepare] of [
+  ["at the end of the filter", () => {}],
+  ["on a selected filter", () => input.evaluate((el) => el.select())],
+]) {
+  await input.fill("office");
+  await prepare();
+  await input.press("Meta+Backspace");
+  await page.waitForTimeout(300);
+  if (await undoToast("Removed from Recents").count()) fail(`⌘⌫ ${what} removed an item`);
+  if ((await input.inputValue()) !== "") fail(`⌘⌫ ${what} left the filter as ` + (await input.inputValue()));
+}
+await input.fill("office");
+await input.evaluate((el) => el.setSelectionRange(0, 0));
 await input.press("Meta+Backspace");
 await undoToast("Removed from Recents").waitFor({ timeout: 5000 });
 if ((await input.inputValue()) !== "office") fail("⌘⌫ changed the filter text to " + (await input.inputValue()));
@@ -145,6 +160,33 @@ await input.press("Meta+z");
 await page.locator(".header", { hasText: "Finer Gifs · 2" }).waitFor({ timeout: 5000 });
 if ((await page.locator("#tile-0").getAttribute("aria-selected")) !== "true" || (await label(0)) !== "Office moment 2, Finer Gifs")
   fail("Undo did not reselect the restored item");
+
+// The menu's filter follows the same rule: ⌘⌫ and ⌘Z edit its text; when it is empty they run the
+// menu's Remove from Recents (the library filter still reads "office") and the Undo toast.
+const menu = page.locator("[role=dialog][aria-label=Actions]");
+const menuFilter = menu.locator("input[role=combobox]");
+const two = () => page.locator(".header", { hasText: "Finer Gifs · 2" }).count();
+await input.press("Meta+k");
+await menu.waitFor({ timeout: 2000 });
+await menuFilter.type("xy");
+await menuFilter.press("Meta+Backspace");
+await page.waitForTimeout(300);
+if (!(await two()) || (await undoToast("Removed from Recents").count())) fail("⌘⌫ in a typed menu filter removed an item");
+if ((await menuFilter.inputValue()) !== "") fail("⌘⌫ did not edit the menu filter");
+await menuFilter.press("Meta+Backspace");
+await undoToast("Removed from Recents").waitFor({ timeout: 5000 });
+await menu.waitFor({ state: "detached", timeout: 2000 });
+await input.press("Meta+k");
+await menu.waitFor({ timeout: 2000 });
+await menuFilter.type("ab");
+await menuFilter.press("Meta+z");
+await page.waitForTimeout(300);
+if ((await two()) || !(await undoToast("Removed from Recents").count())) fail("⌘Z in a typed menu filter ran the library Undo");
+await menuFilter.fill("");
+await menuFilter.press("Meta+z");
+await page.locator(".header", { hasText: "Finer Gifs · 2" }).waitFor({ timeout: 5000 });
+await menuFilter.press("Escape");
+await menu.waitFor({ state: "detached", timeout: 2000 });
 
 // Clear Recents from ⌘K, then Undo restores everything.
 await input.fill("");
