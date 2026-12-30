@@ -69,10 +69,11 @@ type listFile struct {
 // list is one list file in memory. ok is false until the file read cleanly; until then every
 // access re-reads it and every write is refused.
 type list struct {
-	name  string
-	max   int
-	items []Entry
-	ok    bool
+	name   string
+	max    int
+	items  []Entry
+	ok     bool
+	pruned time.Time // when prune last ran
 }
 
 // Store is safe for concurrent use. Every mutation writes the new list first and swaps it into
@@ -284,6 +285,8 @@ func (s *Store) Snapshot() Snapshot {
 	} else {
 		snap.Searches = maps.Clone(m)
 	}
+	s.prune(&s.fav)
+	s.prune(&s.rec)
 	snap.CanUndo = s.undo != nil
 	return snap
 }

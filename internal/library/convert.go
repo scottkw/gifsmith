@@ -1,20 +1,24 @@
 package library
 
 // Release 1.0.x wrote version 1 lists, with every field of every item. load has convert rewrite
-// one as version 2. The old bytes are on disk as <name>.json.v1.bak before the list is replaced.
-// 1.0.1 cannot read version 2.
+// one as version 2. The old bytes are on disk as <name>.json.v1.bak before the list is replaced,
+// and prune deletes them 30 days later. 1.0.1 cannot read version 2.
 
 import (
 	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"gifsmith/internal/settings"
 )
+
+const keepBackups = 30 * 24 * time.Hour
 
 // The steps of the backup, as variables so that tests can make each one fail.
 var (
@@ -79,6 +83,29 @@ func (s *Store) backup(file string, b []byte) error {
 		}
 	}
 	return err
+}
+
+// prune deletes l's backups and leftover temp files once they are 30 days old. It runs at most
+// once a day, and only while the list reads cleanly.
+func (s *Store) prune(l *list) {
+	now := s.clock()
+	if !l.ok || now.Sub(l.pruned) < 24*time.Hour {
+		return
+	}
+	file := l.name + ".json"
+	// Without the list itself, a backup may be the only copy left.
+	if _, err := os.Stat(filepath.Join(s.Dir, file)); err != nil {
+		return
+	}
+	l.pruned = now
+	for _, name := range s.files(file+".v1*.bak", file+".*.tmp") {
+		path := filepath.Join(s.Dir, name)
+		if fi, err := os.Stat(path); err == nil && now.Sub(fi.ModTime()) > keepBackups {
+			if err := os.Remove(path); err != nil {
+				log.Printf("library: remove %s: %v", name, err)
+			}
+		}
+	}
 }
 
 // files are the names of the regular files in Dir that match one of the patterns.
