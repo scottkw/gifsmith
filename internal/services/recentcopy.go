@@ -87,7 +87,7 @@ func (c *RecentCopier) find(ctx context.Context, key string) (provider.Gif, erro
 	recents := c.Snapshot().Recents
 	i := slices.IndexFunc(recents, func(e library.Entry) bool { return recentKey(e.Gif) == key })
 	if i < 0 {
-		return provider.Gif{}, actionErr("invalid_item")
+		return provider.Gif{}, actionErr("not_in_recents")
 	}
 	g, query := recents[i].Gif, recents[i].Query
 	if g.Provider == provider.GIPHY || g.Provider == provider.Clips {

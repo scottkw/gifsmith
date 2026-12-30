@@ -362,8 +362,8 @@ func TestRecentCopyFailures(t *testing.T) {
 		{"not a GIF", "finergifs:html-1", touch("html-1"), RecentCopyError{Kind: "not_media"}},
 		{"clipboard refuses", "klipy:klipy-1", func(r *menuRig) { r.f.CopyErr = errors.New("refused") },
 			RecentCopyError{Kind: "copy_failed"}},
-		{"no longer in Recents", "giphy:giphy-99", func(*menuRig) {}, RecentCopyError{Kind: "invalid_item"}},
-		{"unknown provider", "bogus:klipy-1", func(*menuRig) {}, RecentCopyError{Kind: "invalid_item"}},
+		{"no longer in Recents", "giphy:giphy-99", func(*menuRig) {}, RecentCopyError{Kind: "not_in_recents"}},
+		{"unknown provider", "bogus:klipy-1", func(*menuRig) {}, RecentCopyError{Kind: "not_in_recents"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newMenuRig(t)
@@ -380,7 +380,7 @@ func TestRecentCopyFailures(t *testing.T) {
 			if tc.want.Kind != "copy_failed" && r.writes() != nil {
 				t.Errorf("clipboard writes = %q, want none", r.writes())
 			}
-			if tc.want.Kind == "invalid_item" && r.asked != nil {
+			if tc.want.Kind == "not_in_recents" && r.asked != nil {
 				t.Errorf("lookups = %q, want none", r.asked)
 			}
 			if !reflect.DeepEqual(r.recents(), before) {

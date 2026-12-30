@@ -24,6 +24,8 @@ export function menuErrorText({ provider, id, kind, status, retryAfterSec }: Men
       return `Not ${g.isClip ? 'an MP4' : 'a GIF'}, nothing saved. Try another.`;
     case 'invalid_item':
       return 'GIF details incomplete. Pick another.';
+    case 'not_in_recents': // it left the list between the menu's row and the copy
+      return 'No longer in Recents. Pick another.';
     case 'busy':
       return 'Another copy is still running. Try again.';
     // The UI-SPEC has no menu text for the next three: the panel's short ones are used, the download's

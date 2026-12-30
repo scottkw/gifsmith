@@ -526,8 +526,8 @@
     reading = libSlow = false;
   }
 
-  // Applies a snapshot and reselects `want` (default: the selected item; '' = the first one); if it
-  // is gone, the selection clamps, which lands on the next item in flat order, else the previous one.
+  // Applies a snapshot and reselects `want` (default: the selected item; '' = the first one). A selected
+  // item that is gone clamps, which lands on the next item in flat order, else the previous one.
   function applyLibrary(snap: Library, want?: string) {
     const prev = want ?? (libTab && items[selected] ? keyOf(items[selected]) : '');
     const held = chips[chip];
@@ -535,6 +535,8 @@
     if (chips[chip] !== held) endChip(); // the chosen search moved or went
     if (!libTab) return;
     if (want === '' && libItems.length) selected = firstPick();
+    // A wanted entry that is gone selects nothing: ↵ must not act on another GIF as if it were that one.
+    else if (want && !libItems.some((g) => keyOf(g) === want)) selected = -1;
     else reselect(prev);
   }
 
@@ -714,7 +716,7 @@
   }
 
   // ⌘5 / ⌘6: the library renders from the saved snapshot; reloaded on every switch (D-09). `want`
-  // (provider:id) is the entry to select; with '' or an entry that is gone, the first one.
+  // (provider:id) is the entry to select; with '', the first one; if it is gone, none.
   function switchLib(id: LibraryId, want = '') {
     menuOpen = false;
     view = '';
@@ -727,8 +729,7 @@
       selected = firstPick();
     }
     reshow();
-    // The fresh list keeps the old position when `want` is gone, which would pick an unrelated GIF.
-    if (want) selected = libItems.length ? 0 : -1;
+    if (want) selected = libItems.findIndex((g) => keyOf(g) === want);
     refreshLibrary(want);
     tick().then(() => input.focus());
   }
@@ -857,7 +858,8 @@
         }
         if (!items.length) return;
         if (libTab) {
-          select(moveSectioned(selected, a, libSections.map((s) => s.items.length), cols));
+          // With nothing selected, any arrow starts at the first entry.
+          select(selected < 0 ? 0 : moveSectioned(selected, a, libSections.map((s) => s.items.length), cols));
           return;
         }
         select(move(selected, a, items.length, cols));
@@ -1108,7 +1110,8 @@
     try {
       const lib = await call();
       supersedeReads();
-      applyLibrary(lib, want);
+      // ⌘Z on the other library tab: the restored entry is not in the list on screen.
+      applyLibrary(lib, want && list !== libTab ? undefined : want);
       return lib;
     } catch {
       setStatus(libraryErrorText(list), 'error');

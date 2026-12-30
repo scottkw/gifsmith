@@ -107,6 +107,7 @@ await page.evaluate("window.uat.copied.length = 0");
 const gif = (n) => `GIPHY moment ${n}, GIPHY`;
 const FAILED = "Download failed. Press ↵ to try again.";
 const DETAILS_TEXT = "GIF details incomplete. Pick another.";
+const GONE = "No longer in Recents. Pick another.";
 
 // 1. From the GIPHY tab, text in the box, a preview and the menu open: the third recent.
 await input.fill("cats");
@@ -139,17 +140,37 @@ await input.press("o");
 if ((await text()).includes("nothing saved")) fail("a letter left the message");
 await input.press("Backspace");
 
-// 3. An entry that is no longer there: the first one, from Recents with the fifth selected, and from
-// another tab. Section 1's copy made giphy-4 the first.
+// 3. An entry that is no longer there: nothing is selected, so ↵ cannot copy another GIF as if it were
+// the retry. From Recents with the fifth selected, and from another tab. Section 1 made giphy-4 the first.
+const nothing = async (what) => {
+  await placeholder("Search Recents");
+  await says(GONE, what);
+  await page.locator(".tile").first().waitFor({ timeout: 5000 });
+  await page.waitForTimeout(500); // the lists have been read again
+  eq(await page.locator(".tile[aria-selected=true]").count(), 0, what + ": selected tiles");
+  eq(await text(), GONE, what + ": footer");
+};
+const gone = { provider: "giphy", id: "giphy-999", kind: "not_in_recents" };
 for (let i = 0; i < 4; i++) await input.press("ArrowRight");
 eq(await selectedLabel(), gif(5), "the fifth entry");
-await menuFail({ provider: "giphy", id: "giphy-999", kind: "download_failed" });
-await lands(gif(4), FAILED, "a gone entry, Recents open");
+await page.evaluate("window.uat.copied.length = 0");
+await menuFail(gone);
+await nothing("a gone entry, Recents open");
+await input.press("Enter");
+await page.waitForTimeout(500);
+eq(await page.evaluate("window.uat.copied"), [], "↵ after a gone entry");
+await input.press("ArrowDown");
+eq(await selectedLabel(), gif(4), "↓ with nothing selected");
 for (let i = 0; i < 15; i++) await input.press("ArrowRight");
 await page.keyboard.press("Meta+4");
 await placeholder("Search The Finer Gifs Club");
-await menuFail({ provider: "giphy", id: "giphy-999", kind: "download_failed" });
-await lands(gif(4), FAILED, "a gone entry, from another tab");
+await menuFail(gone);
+await nothing("a gone entry, from another tab");
+await input.press("Enter");
+await page.waitForTimeout(500);
+eq(await page.evaluate("window.uat.copied"), [], "↵ after a gone entry, from another tab");
+await input.press("ArrowRight");
+eq(await selectedLabel(), gif(4), "→ with nothing selected");
 
 // 4. A setup card holds the focus. ↵ then copies the Klipy entry.
 await page.keyboard.press("Meta+3");
@@ -197,6 +218,7 @@ const media = (what, mp4) => [
   [{ kind: "download_failed" }, FAILED],
   [{ kind: "not_media" }, `Not ${mp4 ? "an MP4" : "a GIF"}, nothing saved. Try another.`],
   [{ kind: "invalid_item" }, DETAILS_TEXT],
+  [{ kind: "not_in_recents" }, GONE],
   [{ kind: "busy" }, "Another copy is still running. Try again."],
   [{ kind: "too_large" }, `Too large to download. Try another ${what}.`],
   [{ kind: "not_allowed" }, `This ${mp4 ? "MP4" : "GIF"} can't be downloaded. Try another.`],

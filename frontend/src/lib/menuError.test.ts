@@ -12,6 +12,7 @@ test('menuErrorText: the causes with a text of their own', () => {
   assert.equal(text('not_media'), 'Not a GIF, nothing saved. Try another.');
   assert.equal(text('not_media', clips), 'Not an MP4, nothing saved. Try another.');
   assert.equal(text('invalid_item'), 'GIF details incomplete. Pick another.');
+  assert.equal(text('not_in_recents'), 'No longer in Recents. Pick another.');
   assert.equal(text('busy'), 'Another copy is still running. Try again.');
 });
 
