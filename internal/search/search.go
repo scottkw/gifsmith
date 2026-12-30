@@ -1,5 +1,7 @@
-// Package search sits in front of every provider: TTL cache, 429 budget and
-// the dedupe policy. Domain code only: no Wails imports, nothing on disk.
+// Package search sits in front of every provider: the 429 budget, the dedupe
+// policy and a TTL cache for Klipy and Finer Gifs pages. GIPHY's answers (GIFs
+// and Clips) are never kept: its API rules forbid caching them. Domain code
+// only: no Wails imports, nothing on disk.
 package search
 
 import (
@@ -32,7 +34,8 @@ type block struct {
 	known bool // the vendor sent a Retry-After
 }
 
-// Service caches API metadata in memory only and never retries into a 429.
+// Service keeps Klipy and Finer Gifs pages in memory only, keeps nothing of GIPHY's (see kept), and
+// never retries into a 429.
 type Service struct {
 	providers map[provider.ID]provider.Provider
 	now       func() time.Time
@@ -64,8 +67,15 @@ func (s *Service) Trending(ctx context.Context, p provider.ID, cursor string) (p
 	})
 }
 
-// Seed stores a trending page fetched elsewhere (key verification doubles as the first trending fetch).
+// kept reports whether p's pages may be cached. GIPHY's API rules forbid it for GIFs and Clips.
+func kept(p provider.ID) bool { return budget(p) != provider.GIPHY }
+
+// Seed stores a trending page fetched elsewhere (Klipy's key verification doubles as the first
+// trending fetch). A GIPHY page is dropped.
 func (s *Service) Seed(p provider.ID, cursor string, pg provider.Page) {
+	if !kept(p) {
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cache[string(p)+"|trending||"+cursor] = entry{dedupe(p, pg), s.now().Add(TrendingTTL)}
@@ -161,7 +171,7 @@ func (s *Service) get(p provider.ID, rest string, ttl time.Duration, call func(p
 		s.mu.Unlock()
 		return provider.Page{}, err
 	}
-	if e, ok := s.cache[key]; ok && s.now().Before(e.expires) {
+	if e, ok := s.cache[key]; ok && kept(p) && s.now().Before(e.expires) {
 		s.mu.Unlock()
 		return e.page, nil
 	}
@@ -175,7 +185,7 @@ func (s *Service) get(p provider.ID, rest string, ttl time.Duration, call func(p
 	}
 	pg = dedupe(p, pg)
 	s.mu.Lock()
-	if s.gen[budget(p)] == gen { // the key or parameters changed mid-flight: answer the caller, never cache the old page
+	if kept(p) && s.gen[budget(p)] == gen { // the key or parameters changed mid-flight: answer the caller, never cache the old page
 		s.cache[key] = entry{pg, s.now().Add(ttl)}
 	}
 	s.mu.Unlock()
@@ -257,11 +267,6 @@ func (s *Service) Lookup(ctx context.Context, p provider.ID, ids []string) (Foun
 	}
 	found.Unchecked = append(found.Unchecked, slices.Concat(queue...)...)
 	return found, nil
-}
-
-// Blocked reports whether p's budget is inside a 429 block.
-func (s *Service) Blocked(p provider.ID) bool {
-	return s.BlockedErr(p) != nil
 }
 
 // BlockedErr is p's rate_limited error (with the seconds left, when known) while its budget is blocked, else nil.

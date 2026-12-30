@@ -400,7 +400,7 @@ func TestInvalidateDropsInFlightResult(t *testing.T) {
 			s.Seed(provider.Klipy, "", page("new"))
 			close(g.release)
 			<-done
-			if s.Blocked(provider.Klipy) {
+			if s.BlockedErr(provider.Klipy) != nil {
 				t.Error("the old key's 429 blocked the new key")
 			}
 			pg, err := s.Trending(ctx, provider.Klipy, "")

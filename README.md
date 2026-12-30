@@ -35,7 +35,7 @@ Gifsmith never ships with keys. You add your own free keys in **Settings → Key
 - **GIPHY**: create an app at the [GIPHY developer dashboard](https://developers.giphy.com/dashboard/) and copy its API key.
 - **Klipy**: sign up at the [Klipy Partner Panel](https://partner.klipy.com) and copy your app key.
 
-New GIPHY and Klipy keys are test keys, limited to **100 requests per hour**. Gifsmith caches trending results and waits until you stop typing before it searches, so normal use stays well under that. If you hit the limit, the panel tells you, and search works again within the hour.
+New GIPHY and Klipy keys are test keys, limited to **100 requests per hour**. Gifsmith waits until you stop typing before it searches. GIPHY results are not cached, so each new search or trending list uses a request. The panel shows about how many are left once you get low. If you hit the limit, the panel tells you, and search works again within the hour.
 
 The Finer Gifs Club needs no key.
 
