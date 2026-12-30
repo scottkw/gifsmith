@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gifsmith/internal/imaging"
@@ -49,6 +50,7 @@ type ActionService struct {
 	Recents      interface{ Touch(provider.Gif) error }
 	busy         sync.Mutex // one action at a time: no racing pasteboard writes, no double ⌘V
 	lastDownload string     // the file Show in Finder reveals; guarded by busy
+	latest       atomic.Uint64
 }
 
 // stage downloads g and puts its file URL on the pasteboard. Older
