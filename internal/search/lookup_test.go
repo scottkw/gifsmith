@@ -134,27 +134,68 @@ func TestLookupOneDeadID(t *testing.T) {
 
 // The split stops at 16 requests; what it did not get to is unchecked, never missing.
 func TestLookupStopsAt16Requests(t *testing.T) {
-	everyTenth := []int{0, 10, 20, 30, 40, 50, 60, 70, 80, 90}
-	for name, ids := range map[string][]string{"every tenth dead": numbered(100, everyTenth...), "all dead": numbered(100, func() []int {
-		all := make([]int, 100)
-		for i := range all {
-			all[i] = i
+	s, f := lookupSetup(provider.GIPHY)
+	ids := numbered(100, 0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48) // every fourth of the first half dead
+	got, err := s.Lookup(ctx, provider.GIPHY, ids)
+	found, unchecked := sorted(t, got)
+	if err != nil || len(f.batches) != 16 {
+		t.Fatalf("%d requests, %v; want 16", len(f.batches), err)
+	}
+	for _, id := range good(ids) {
+		if !slices.Contains(found, id) && !slices.Contains(unchecked, id) {
+			t.Errorf("good %s is in neither list, so it reads as removed", id)
 		}
-		return all
-	}()...)} {
+	}
+}
+
+// With no request of a lookup answered, a 400 or 404 may be about the request and not an ID (a moved
+// endpoint, a refused parameter): the error, never "removed". So too for a small batch truly dead.
+func TestLookupNothingAnswered(t *testing.T) {
+	all := make([]int, 100)
+	for i := range all {
+		all[i] = i
+	}
+	for _, status := range []int{404, 400} {
+		for name, tc := range map[string]struct {
+			ids      []string
+			requests int
+		}{
+			"five":      {numbered(5, 0, 1, 2, 3, 4), 9},
+			"two":       {numbered(2, 0, 1), 3},
+			"a hundred": {numbered(100, all...), 16},
+		} {
+			s, f := lookupSetup(provider.GIPHY)
+			f.status404 = status
+			got, err := s.Lookup(ctx, provider.GIPHY, tc.ids)
+			var pe *provider.Error
+			if !errors.As(err, &pe) || pe.Status != status || len(got.Items) != 0 || len(f.batches) != tc.requests {
+				t.Errorf("%s, all %d: %d requests, %+v, %v; want %d requests and the error", name, status, len(f.batches), got, err, tc.requests)
+			}
+		}
+	}
+	// One of the singles fails another way: still nothing answered, so the one dropped before it is not "removed".
+	s, f := lookupSetup(provider.GIPHY)
+	f.fail = func(n int) error {
+		if n == 3 {
+			return &provider.Error{Kind: provider.HTTP, Provider: provider.GIPHY, Status: 500}
+		}
+		return nil
+	}
+	_, err := s.Lookup(ctx, provider.GIPHY, []string{"dead-1", "dead-2"})
+	var pe *provider.Error
+	if !errors.As(err, &pe) || pe.Status != 500 {
+		t.Errorf("404, 404, 500: %v, want the 500", err)
+	}
+}
+
+// One dead ID of two: the other answers, so the dead one is missing.
+func TestLookupOneDeadOfTwo(t *testing.T) {
+	for _, ids := range [][]string{{"dead-1", "g1"}, {"g1", "dead-1"}} {
 		s, f := lookupSetup(provider.GIPHY)
 		got, err := s.Lookup(ctx, provider.GIPHY, ids)
 		found, unchecked := sorted(t, got)
-		if err != nil || len(f.batches) != 16 {
-			t.Fatalf("%s: %d requests, %v; want 16", name, len(f.batches), err)
-		}
-		for _, id := range good(ids) {
-			if !slices.Contains(found, id) && !slices.Contains(unchecked, id) {
-				t.Errorf("%s: good %s is in neither list, so it reads as removed", name, id)
-			}
-		}
-		if name == "all dead" && (len(found) != 0 || len(unchecked) != 100) {
-			t.Errorf("all dead: %d found, %d unchecked; want 0 and 100", len(found), len(unchecked))
+		if err != nil || !slices.Equal(found, []string{"g1"}) || len(unchecked) != 0 || len(f.batches) != 3 {
+			t.Errorf("%v: found %v, unchecked %v, %d requests, %v; want g1, none, 3", ids, found, unchecked, len(f.batches), err)
 		}
 	}
 }

@@ -5,6 +5,7 @@
 package search
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"math"
@@ -227,8 +228,9 @@ type byID interface {
 const maxLookupRequests = 16
 
 // Lookup asks GIPHY or Clips for ids, uncached and inside the 429 budget. A GIF batch answered 400 or
-// 404 is split in half and asked again; a single ID answered so is missing. The error of the first
-// request is returned; a later one ends the work and leaves the rest in Unchecked.
+// 404 is split in half and asked again; a single ID answered so is missing. Another error ends the work
+// and leaves the rest in Unchecked. While no request has succeeded, nothing may read as removed, so the
+// error is returned instead (a single asked ID answered 400 or 404 is still missing).
 func (s *Service) Lookup(ctx context.Context, p provider.ID, ids []string) (Found, error) {
 	found := Found{Items: []provider.Gif{}, Unchecked: []string{}}
 	pr, ok := s.providers[p].(byID)
@@ -237,9 +239,12 @@ func (s *Service) Lookup(ctx context.Context, p provider.ID, ids []string) (Foun
 	}
 	var queue [][]string // batches still to ask for, oldest first: the large halves before the small ones
 	// A comma would split one ID into two in the request.
-	if send := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return strings.Contains(id, ",") }); len(send) > 0 {
+	send := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return strings.Contains(id, ",") })
+	if len(send) > 0 {
 		queue = [][]string{send}
 	}
+	var answered bool // a request succeeded
+	var refused error // the first 400 or 404 that split a batch
 	for n := 0; len(queue) > 0 && n < maxLookupRequests; n++ {
 		batch := queue[0]
 		var items []provider.Gif
@@ -250,20 +255,26 @@ func (s *Service) Lookup(ctx context.Context, p provider.ID, ids []string) (Foun
 		var pe *provider.Error
 		switch {
 		case err == nil:
+			answered = true
 			found.Items = append(found.Items, items...)
 		case ctx.Err() != nil:
 			return found, ctx.Err() // an empty answer would read as "all removed"
 		case p == provider.GIPHY && errors.As(err, &pe) && (pe.Status == 400 || pe.Status == 404):
+			refused = cmp.Or(refused, err)
 			if half := len(batch) / 2; half > 0 {
 				queue = append(queue, batch[:half], batch[half:])
 			}
-		case n == 0:
+		case !answered:
 			return found, err
 		default:
 			found.Unchecked = slices.Concat(queue...)
 			return found, nil
 		}
 		queue = queue[1:]
+	}
+	// Only 400s and 404s: maybe about the request itself (a moved endpoint, a refused parameter).
+	if !answered && len(send) > 1 {
+		return found, refused
 	}
 	found.Unchecked = append(found.Unchecked, slices.Concat(queue...)...)
 	return found, nil
