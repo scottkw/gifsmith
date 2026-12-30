@@ -23,7 +23,7 @@ Tell Claude the numbers of any steps that did not match and what you saw, plus y
 
 ## Klipy
 
-11. In Notes, press your shortcut, press ⌘3, search, and press Return on a GIF. When the panel is gone, press ⌘V. The GIF appears and moves.
+11. In TextEdit, press your shortcut, press ⌘3, search, and press Return on a GIF. When the panel is gone, press ⌘V. The GIF appears and moves. (Notes on macOS 27.3.1 shows pasted GIFs still.)
 12. In Notes, press your shortcut and press ⌘Return on a Klipy GIF. It appears without ⌘V. Wait a minute, then press ⌘V. It appears again.
 13. In Notes, press your shortcut, press ⌘K on a Klipy GIF and choose Copy Square GIF. When the panel is gone, press ⌘V. The GIF is square.
 14. Press your shortcut and press ⌘S on a Klipy GIF. It says "Downloaded to …". Press ⌘R. The file is selected in Finder.

@@ -173,7 +173,7 @@ Steps are those of `05-CHECKLIST.md`. Install first (its steps 1-2).
 | 5 | 8 | Press Return on a GIPHY GIF, then Cmd+V in Notes. | The GIF appears. |
 | 6 | 9 | Press Cmd+Return on a GIF with a note focused. | The GIF appears without Cmd+V (note any Accessibility prompt). |
 | 7 | 10 | Record a different Open shortcut, press it, then restore the old one. | The panel opens and the menu bar menu shows the new shortcut. |
-| 8 | 11 | Press Return on a Klipy GIF, then Cmd+V in Notes. | The GIF appears and moves. |
+| 8 | 11 | Press Return on a Klipy GIF, then Cmd+V in TextEdit (Notes on macOS 27.3.1 shows GIFs still). | The GIF appears and moves. |
 | 9 | 12 | Press Cmd+Return on a Klipy GIF; a minute later press Cmd+V. | It pastes at once, and again a minute later. |
 | 10 | 13 | Cmd+K on a Klipy GIF, Copy Square GIF, Cmd+V. | A square GIF appears. |
 | 11 | 14 | Cmd+S on a Klipy GIF, then Cmd+R. | "Downloaded to ..." and the file is selected in Finder. |
