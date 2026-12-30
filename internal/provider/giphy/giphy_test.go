@@ -664,3 +664,149 @@ func TestLanguages(t *testing.T) {
 		t.Errorf("Languages = %v, want en, de and zh-TW among them", Languages)
 	}
 }
+
+// GPHY-02: a lookup by ID sends the IDs, their number as limit and the key, and nothing else: a
+// rating would hide GIFs saved under another one.
+func TestByIDRequest(t *testing.T) {
+	c, hits, last := stubClient(t, 200, nil, `{"data":[],"meta":{"status":200,"response_id":"r"}}`)
+	c.Params = func() provider.Params { p := provider.DefaultParams(); p.Rating, p.Lang = "g", "de"; return p }
+	for _, tc := range []struct {
+		clips bool
+		path  string
+	}{{false, "/v1/gifs"}, {true, "/v1/content"}} {
+		c.Clips = tc.clips
+		got, err := c.ByID(context.Background(), []string{"a", "b", "c"})
+		if err != nil || len(got) != 0 {
+			t.Fatalf("%s: %+v, %v", tc.path, got, err)
+		}
+		u := last()
+		if u == nil {
+			t.Fatalf("%s: no request made", tc.path)
+		}
+		want := url.Values{"ids": {"a,b,c"}, "limit": {"3"}, "api_key": {"uat-key-123"}}
+		if u.Path != tc.path || !reflect.DeepEqual(u.Query(), want) {
+			t.Errorf("request %s %v, want %s %v", u.Path, u.Query(), tc.path, want)
+		}
+	}
+	c.Key = func() (string, bool) { return "", false }
+	before := hits.Load()
+	_, err := c.ByID(context.Background(), []string{"a"})
+	var pe *provider.Error
+	if !errors.As(err, &pe) || pe.Kind != provider.KeyMissing || hits.Load() != before {
+		t.Errorf("without a key: %v, %d requests; want key_missing, none", err, hits.Load()-before)
+	}
+}
+
+func byID(t *testing.T, gifs []provider.Gif) map[string]provider.Gif {
+	t.Helper()
+	out := map[string]provider.Gif{}
+	for _, g := range gifs {
+		out[g.ID] = g
+	}
+	if len(out) != len(gifs) {
+		t.Fatalf("repeated IDs in %+v", gifs)
+	}
+	return out
+}
+
+// GPHY-02: the fixture answers in reverse order, so each GIF must be found by its own ID; it equals
+// what search gives for the same item. IDs left out or null are in no answer.
+func TestByIDMatchesSearch(t *testing.T) {
+	for _, tc := range []struct {
+		name, prefix string
+		clips        bool
+	}{{"gifs", "giphy-", false}, {"clips", "clip-", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := fakeClient(t, "uat-key-123")
+			c.Clips = tc.clips
+			p, err := c.Trending(context.Background(), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			searched := byID(t, p.Items)
+			got, err := c.ByID(context.Background(), []string{tc.prefix + "2", "gone-1", "null-1", tc.prefix + "5", tc.prefix + "7", tc.prefix + "1"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			found := byID(t, got)
+			if len(found) != 4 {
+				t.Fatalf("got %d items, want 4: %+v", len(found), got)
+			}
+			for _, n := range []string{"1", "2", "5", "7"} {
+				if id := tc.prefix + n; !reflect.DeepEqual(found[id], searched[id]) {
+					t.Errorf("%s = %+v\nwant %+v", id, found[id], searched[id])
+				}
+			}
+			if g := found[tc.prefix+"1"]; g.IsClip != tc.clips || tc.clips != strings.HasSuffix(g.DownloadURL, "-720p.mp4") {
+				t.Errorf("item = %+v", g)
+			}
+		})
+	}
+}
+
+// An item the mapper cannot complete is left out; the rest of the batch still arrives.
+func TestByIDSkipsIncompleteItems(t *testing.T) {
+	good := func(id string) string {
+		return `{"id":"` + id + `","title":"t","images":{"fixed_width":{"url":"https://m/p.gif"},"original":{"url":"https://m/o.gif"}}}`
+	}
+	body := `{"data":[` + strings.Join([]string{
+		good("a"),
+		`{"id":"nofile","images":{"fixed_width":{"url":"https://m/p.gif"}}}`,
+		`{"id":"nopreview","images":{"original":{"url":"https://m/o.gif"}}}`,
+		`{"id":"oddshape","images":[]}`,
+		`{"id":17}`,
+		`null`,
+		good("b"),
+	}, ",") + `],"meta":{"status":200,"response_id":"r"}}`
+	c, _, _ := stubClient(t, 200, nil, body)
+	got, err := c.ByID(context.Background(), []string{"a", "nofile", "nopreview", "oddshape", "b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found := byID(t, got); len(found) != 2 || found["a"].DownloadURL != "https://m/o.gif" || found["b"].ID != "b" {
+		t.Errorf("items = %+v, want a and b only", got)
+	}
+}
+
+// GPHY-04: an answer GIPHY marks as broken is an error, never "these GIFs are gone".
+func TestByIDBrokenAnswer(t *testing.T) {
+	for name, body := range map[string]string{
+		"empty response_id": `{"data":[],"meta":{"status":200,"msg":"OK","response_id":""}}`,
+		"no meta":           `{"data":[]}`,
+		"no data":           `{"meta":{"status":200,"response_id":"r"}}`,
+		"data null":         `{"data":null,"meta":{"status":200,"response_id":"r"}}`,
+		"data not a list":   `{"data":{},"meta":{"status":200,"response_id":"r"}}`,
+		"empty body":        ``,
+		"not JSON":          `<html>`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, _, _ := stubClient(t, 200, nil, body)
+			got, err := c.ByID(context.Background(), []string{"a"})
+			wantKind(t, provider.Page{Items: got}, err, provider.HTTP, 200, 0)
+		})
+	}
+}
+
+func TestByIDStatuses(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		kind   provider.Kind
+		want   int
+	}{
+		{400, provider.HTTP, 400},
+		{401, provider.KeyRejected, 401},
+		{403, provider.KeyRejected, 403},
+		{404, provider.HTTP, 404},
+		{429, provider.RateLimited, 0},
+		{500, provider.HTTP, 500},
+	} {
+		c, _, _ := stubClient(t, tc.status, nil, `{"data":[],"meta":{}}`)
+		got, err := c.ByID(context.Background(), []string{"a"})
+		wantKind(t, provider.Page{Items: got}, err, tc.kind, tc.want, 0)
+	}
+	srv := httptest.NewServer(fakeapi.Handler(fakeapi.Options{SlowDelay: 500 * time.Millisecond}))
+	t.Cleanup(srv.Close)
+	slow := &Client{BaseURL: srv.URL + "/giphy", Key: fixedKey("uat-key-123"), HTTP: &http.Client{Timeout: 50 * time.Millisecond}}
+	got, err := slow.ByID(context.Background(), []string{"slow-1"})
+	wantKind(t, provider.Page{Items: got}, err, provider.Timeout, 0, 0)
+}

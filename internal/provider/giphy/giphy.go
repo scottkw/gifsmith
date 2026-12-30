@@ -226,3 +226,6 @@ func (c *Client) get(ctx context.Context, path string, v url.Values, cursor stri
 	}
 	return p, nil
 }
+
+// ByID is a stub.
+func (c *Client) ByID(ctx context.Context, ids []string) ([]provider.Gif, error) { return nil, nil }

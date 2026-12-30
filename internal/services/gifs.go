@@ -101,3 +101,8 @@ func logProviderErr(op, p string, err error) {
 		log.Printf("%s %s: %v", op, p, pe)
 	}
 }
+
+// Details is a stub.
+func (s *GifService) Details(ctx context.Context, p string, ids []string) (search.Found, error) {
+	return search.Found{}, nil
+}

@@ -210,3 +210,14 @@ func (s *Service) BlockedErr(p provider.ID) error {
 	defer s.mu.Unlock()
 	return s.blockedErr(p)
 }
+
+// Found is a stub.
+type Found struct {
+	Items     []provider.Gif `json:"items"`
+	Unchecked []string       `json:"unchecked"`
+}
+
+// Lookup is a stub.
+func (s *Service) Lookup(ctx context.Context, p provider.ID, ids []string) (Found, error) {
+	return Found{}, nil
+}
