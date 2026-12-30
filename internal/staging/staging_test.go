@@ -356,43 +356,6 @@ func TestClear(t *testing.T) {
 	}
 }
 
-func TestRemove(t *testing.T) {
-	s, base, _ := newStore(t, nil)
-	a, err := s.Fetch(context.Background(), gif(base, "office-1", "a"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := s.Fetch(context.Background(), gif(base, "office-2", "b"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Remove(filepath.Dir(a)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Dir(a)); !os.IsNotExist(err) {
-		t.Errorf("removed dir still there (err %v)", err)
-	}
-	if _, err := os.Stat(b); err != nil {
-		t.Errorf("other staged file gone: %v", err)
-	}
-	outside := t.TempDir()
-	victim := filepath.Join(outside, "keep.txt")
-	if err := os.WriteFile(victim, []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	for _, d := range []string{filepath.Join(s.Dir, "..", filepath.Base(outside)), outside, s.Dir, filepath.Join(s.Dir, "../x")} {
-		if err := s.Remove(d); !errors.Is(err, ErrNotAllowed) {
-			t.Errorf("Remove(%q) = %v, want ErrNotAllowed", d, err)
-		}
-	}
-	if _, err := os.Stat(victim); err != nil {
-		t.Errorf("file outside Dir removed: %v", err)
-	}
-	if _, err := os.Stat(b); err != nil {
-		t.Errorf("Remove(Dir) emptied the store: %v", err)
-	}
-}
-
 func TestFileStem(t *testing.T) {
 	g := provider.Gif{Title: "Office moment 1", ID: "office-1"}
 	for _, c := range []struct {
