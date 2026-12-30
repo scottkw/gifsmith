@@ -13,6 +13,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as budget$0 from "../budget/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as provider$0 from "../provider/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
@@ -99,6 +102,13 @@ export function Params(): $CancellablePromise<provider$0.Params> {
  */
 export function RemoveKey(p: string): $CancellablePromise<void> {
     return $Call.ByID(1430588538, p);
+}
+
+/**
+ * RequestsLeft is the estimate of requests left this hour, per key.
+ */
+export function RequestsLeft(): $CancellablePromise<budget$0.Left> {
+    return $Call.ByID(3813285828);
 }
 
 /**

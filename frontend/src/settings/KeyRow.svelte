@@ -2,6 +2,7 @@
   // One provider card on the Keys pane (UI-SPEC "Keys"): status, add/change editor, Test, and an
   // inline remove confirmation. The key exists here only while typed; Go returns the last 4 at most.
   import { tick } from 'svelte';
+  import { cardNote } from '../lib/budget';
   import { openExternal, providerError, removeKey, saveKey, testKey, type KeyStatus } from '../lib/api';
   import { keyMessage, keyRemovedText, keyRemoveFailedText, keySavedText, testKeyMessage } from '../lib/errors';
 
@@ -12,7 +13,16 @@
     consequence,
     keyUrl,
     status,
-  }: { provider: 'giphy' | 'klipy'; label: string; description: string; consequence: string; keyUrl: string; status: KeyStatus | null } = $props(); // null: not read yet
+    left,
+  }: {
+    provider: 'giphy' | 'klipy';
+    label: string;
+    description: string;
+    consequence: string;
+    keyUrl: string;
+    status: KeyStatus | null; // null: not read yet
+    left: number | undefined; // requests left this hour; -1 = no estimate, undefined = not read yet
+  } = $props();
 
   let mode = $state<'view' | 'edit' | 'confirm'>('view');
   let value = $state('');
@@ -26,6 +36,7 @@
   let msgTimer: ReturnType<typeof setTimeout> | undefined;
 
   const saved = $derived(status !== null && status.status !== 'not_set');
+  const estimate = $derived(status?.status === 'saved' ? cardNote(left) : null);
 
   function say(text: string, t: typeof tone) {
     clearTimeout(msgTimer);
@@ -123,6 +134,14 @@
     {/if}
   </div>
   <p class="desc">{description}</p>
+  {#if estimate}
+    <p class="estimate" class:warn={estimate.warn}>
+      {#if estimate.warn}
+        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" /><path d="M8 5v3.5" /><circle class="dot" cx="8" cy="11" r="0.4" /></svg>
+      {/if}
+      {estimate.text}
+    </p>
+  {/if}
 
   {#if mode === 'edit'}
     <form class="actions" onsubmit={submit}>
@@ -210,7 +229,19 @@
   .muted {
     color: var(--text-secondary);
   }
-  .status svg {
+  .estimate {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 4px;
+    font: var(--label);
+    color: var(--text-secondary);
+  }
+  .estimate.warn {
+    color: var(--destructive);
+  }
+  .status svg,
+  .estimate svg {
     width: 12px;
     height: 12px;
     fill: none;
@@ -219,7 +250,8 @@
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  .status .dot {
+  .status .dot,
+  .estimate .dot {
     fill: currentColor;
   }
   p {

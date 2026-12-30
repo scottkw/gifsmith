@@ -14,14 +14,17 @@ import {
   type UpdateStatus,
 } from '../../bindings/gifsmith/internal/services';
 import type { Gif, Page } from '../../bindings/gifsmith/internal/provider';
+import type { Left as RequestsLeft } from '../../bindings/gifsmith/internal/budget';
 import type { Entry, Snapshot } from '../../bindings/gifsmith/internal/library';
 import { Browser, CancelError, type CancellablePromise } from '@wailsio/runtime';
 import { ABOUT_URLS, CLIPS_ACCESS_MAILTO, GIPHY_KEY_URL, KLIPY_KEY_URL } from './providers';
 
-export type { DownloadResult, Entry, Gif, KeyStatus, Page, ProviderStatus, Result, SettingsSnapshot, UpdateStatus };
+export type { DownloadResult, Entry, Gif, KeyStatus, Page, ProviderStatus, RequestsLeft, Result, SettingsSnapshot, UpdateStatus };
 
 export const search = (p: string, q: string, cursor: string) => GifService.Search(p, q, cursor);
 export const trending = (p: string, cursor: string) => GifService.Trending(p, cursor);
+// Requests left this hour, per key (an estimate; -1 = none); changes arrive as budget:changed.
+export const requestsLeft = () => SettingsService.RequestsLeft();
 // Key state arrives only as booleans; no call returns a key.
 export const providers = async () => (await GifService.Providers()) ?? [];
 export const lastProvider = () => SettingsService.LastProvider();

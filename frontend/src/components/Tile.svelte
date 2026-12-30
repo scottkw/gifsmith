@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Gif } from '../lib/api';
+  import type { Placeholder } from '../lib/errors';
 
   let {
     gif,
@@ -9,6 +10,8 @@
     provider = '',
     favorite = false,
     still = false,
+    placeholder = null,
+    n = index + 1,
     onselect,
     oncopy,
     onmenu,
@@ -20,6 +23,8 @@
     provider?: string; // library tiles name their provider (sections are not announced)
     favorite?: boolean; // star badge
     still?: boolean; // Reduce Motion: a first-frame still instead of the animated preview
+    placeholder?: Placeholder | null; // a library entry without details: no image, its state instead
+    n?: number; // 1-based place in the whole list, for a placeholder's name
     onselect: (i: number) => void;
     oncopy: (i: number) => void;
     onmenu: (i: number) => void; // right-click: select and open the action menu (P15)
@@ -28,6 +33,12 @@
   // Keyed by src so a tile reused for another result after a new search loads again.
   let brokenSrc = $state('');
   const broken = $derived(brokenSrc === gif.previewUrl);
+  // A placeholder has no title yet: place, section and state name it.
+  const name = $derived(
+    placeholder
+      ? `GIF ${n}, ${provider}, ${placeholder.loading ? 'loading' : placeholder.label.join(', ')}`
+      : (gif.title || `GIF ${index + 1}`) + (provider ? `, ${provider}` : ''),
+  );
 
   // Draws src's first frame once, scaled like object-fit: contain, then drops the Image so nothing
   // keeps decoding. The URL is the provider's, unaltered (results carry no still rendition).
@@ -72,8 +83,7 @@
   role="option"
   tabindex="-1"
   aria-selected={selected}
-  aria-label={(gif.title || `GIF ${index + 1}`) +
-    (provider ? `, ${provider}` : '') +
+  aria-label={name +
     (gif.isClip ? ', MP4' : '') +
     (gif.ad ? ', ad' : '') +
     (favorite ? ', favorite' : '')}
@@ -84,7 +94,17 @@
     onmenu(index);
   }}
 >
-  {#if broken}
+  {#if placeholder?.loading}
+    <div class="pulse" aria-hidden="true"></div>
+  {:else if placeholder}
+    <div class="held" aria-hidden="true">
+      <svg class="broken" viewBox="0 0 16 16">
+        <circle cx="8" cy="8" r="6.25" />
+        <path d="M8 4.75v3.75M8 11h.01" />
+      </svg>
+      {#each placeholder.label as line (line)}<span>{line}</span>{/each}
+    </div>
+  {:else if broken}
     <svg class="broken" viewBox="0 0 16 16" aria-hidden="true">
       <circle cx="8" cy="8" r="6.25" />
       <path d="M8 4.75v3.75M8 11h.01" />
@@ -146,6 +166,43 @@
     stroke: var(--text-tertiary);
     stroke-width: 1.5;
     stroke-linecap: round;
+  }
+  .held {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 8px;
+    font: var(--label);
+    color: var(--text-secondary);
+    text-align: center;
+  }
+  .tile:hover .held {
+    color: var(--text);
+  }
+  .held .broken {
+    margin-bottom: 4px; /* icon to label; the label's own lines touch */
+    flex: none;
+    stroke: currentColor;
+  }
+  /* The skeleton's pulse (App.svelte); the fill pulses, not the badges or the selection ring. */
+  .tile:has(.pulse) {
+    background: none;
+  }
+  .pulse {
+    position: absolute;
+    inset: 0;
+    background: var(--surface);
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    50% {
+      opacity: 0.6;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pulse {
+      animation: none;
+    }
   }
   .badge {
     position: absolute;

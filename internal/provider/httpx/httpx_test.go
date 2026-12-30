@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -186,5 +188,74 @@ func TestRemap(t *testing.T) {
 	}
 	if got := Remap(nil, reject...); got != nil {
 		t.Errorf("Remap(nil) = %v", got)
+	}
+}
+
+// BUDG-01: OnResult sees each request that reached, or probably reached, the vendor exactly once.
+func TestOnResult(t *testing.T) {
+	var got []string
+	OnResult = func(p provider.ID, status int) { got = append(got, fmt.Sprintf("%s %d", p, status)) }
+	t.Cleanup(func() { OnResult = nil })
+	hang := make(chan context.CancelFunc, 1) // a cancel to run once the request has arrived
+	srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/hang":
+			select {
+			case cancel := <-hang:
+				cancel()
+			default:
+			}
+			select {
+			case <-time.After(2 * time.Second):
+			case <-r.Context().Done():
+			}
+		case "/404":
+			w.WriteHeader(404)
+		case "/429":
+			w.WriteHeader(429)
+		case "/broken":
+			_, _ = fmt.Fprint(w, "not json")
+		default:
+			_, _ = fmt.Fprint(w, "{}")
+		}
+	})
+	noDNS := &http.Client{Transport: &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+		return nil, &net.DNSError{Err: "no such host", Name: "vendor.invalid", IsTimeout: true}
+	}}}
+	done, stop := context.WithCancel(context.Background())
+	stop()
+	sent, cancelSent := context.WithCancel(context.Background())
+	defer cancelSent()
+	for _, c := range []struct {
+		name   string
+		ctx    context.Context
+		client *http.Client
+		url    string
+		want   []string
+	}{
+		{"200", context.Background(), srv.Client(), srv.URL, []string{"giphy 200"}},
+		{"404", context.Background(), srv.Client(), srv.URL + "/404", []string{"giphy 404"}},
+		{"429", context.Background(), srv.Client(), srv.URL + "/429", []string{"giphy 429"}},
+		{"200 broken body", context.Background(), srv.Client(), srv.URL + "/broken", []string{"giphy 200"}},
+		{"client timeout", context.Background(), &http.Client{Timeout: 100 * time.Millisecond}, srv.URL + "/hang", []string{"giphy 0"}},
+		{"cancel after sending", sent, srv.Client(), srv.URL + "/hang", []string{"giphy 0"}},
+		{"refused", context.Background(), &http.Client{Timeout: time.Second}, "http://127.0.0.1:1/", nil},
+		{"dns", context.Background(), noDNS, "http://vendor.invalid/", nil},
+		{"cancelled before", done, srv.Client(), srv.URL, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got = nil
+			if c.name == "cancel after sending" {
+				select {
+				case <-hang:
+				default:
+				}
+				hang <- cancelSent
+			}
+			_, _ = GetJSON(c.ctx, c.client, provider.GIPHY, c.url, new(any))
+			if !slices.Equal(got, c.want) {
+				t.Errorf("reported %v, want %v", got, c.want)
+			}
+		})
 	}
 }

@@ -1,10 +1,12 @@
 <script lang="ts">
   // Keys pane (UI-SPEC "Keys"): GIPHY then Klipy. Status comes from Go (last 4 characters at most)
   // and is re-read on open, on providers:changed (save, remove, a rejected key) and on settings:show.
+  // The request estimate follows budget:changed, and is re-read each minute while Keys is on screen.
   import { Events } from '@wailsio/runtime';
   import { onMount } from 'svelte';
-  import { keyStatus, type KeyStatus, type SettingsSnapshot } from '../lib/api';
+  import { keyStatus, requestsLeft, type KeyStatus, type RequestsLeft, type SettingsSnapshot } from '../lib/api';
   import { GIPHY_KEY_URL, KLIPY_KEY_URL } from '../lib/providers';
+  import { watchVisible } from './GeneralPane.svelte';
   import KeyRow from './KeyRow.svelte';
 
   const CARDS = [
@@ -40,13 +42,35 @@
     }
   }
 
+  // One estimate for both cards; a slower read never overwrites a newer budget:changed.
+  let requests = $state<RequestsLeft | null>(null);
+  let budgetEvents = 0;
+  function readRequests() {
+    const seen = budgetEvents;
+    requestsLeft().then((l) => seen === budgetEvents && (requests = l), () => {});
+  }
+
   onMount(() => {
     load();
+    readRequests();
     const offChanged = Events.On('providers:changed', load);
-    const offShow = Events.On('settings:show', load);
+    const offShow = Events.On('settings:show', () => {
+      load();
+      readRequests();
+    });
+    const offBudget = Events.On('budget:changed', (e) => {
+      budgetEvents++;
+      requests = e.data as RequestsLeft;
+    });
+    let visible = !document.hidden;
+    const offVisible = watchVisible((v) => (visible = v));
+    const timer = setInterval(() => visible && readRequests(), 60_000);
     return () => {
       offChanged();
       offShow();
+      offBudget();
+      offVisible();
+      clearInterval(timer);
     };
   });
 </script>
@@ -56,7 +80,7 @@
 {/if}
 <div class="cards">
   {#each CARDS as c (c.provider)}
-    <KeyRow {...c} status={statuses?.[c.provider] ?? null} />
+    <KeyRow {...c} status={statuses?.[c.provider] ?? null} left={requests?.[c.provider]} />
   {/each}
 </div>
 

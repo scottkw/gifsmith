@@ -14,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"gifsmith/internal/budget"
 	"gifsmith/internal/platform"
 	"gifsmith/internal/provider"
 	"gifsmith/internal/provider/giphy"
@@ -35,6 +36,7 @@ type SettingsService struct {
 	Emit         func(name string, data ...any)
 	Clips        *search.Clips
 	ApplyTheme   func(theme string) // native appearance + window backgrounds; nil in tests
+	Budget       *budget.Counter    // the request count of each key
 	Autostart    Autostarter
 	Executable   func() (string, error) // os.Executable; injectable for the not-in-Applications check
 	Hotkeys      *Hotkeys
@@ -87,9 +89,13 @@ func (s *SettingsService) SaveKey(ctx context.Context, p, key string) error {
 		log.Printf("key rejected for %s: %s", id, kindOf(err))
 		return err
 	}
+	old, had := s.Keys.Get(id)
 	if err := s.Keys.Set(id, key); err != nil {
 		log.Printf("key not saved for %s: keychain write failed", id)
 		return errors.New("couldn't save the key to the macOS Keychain")
+	}
+	if had && old != key {
+		s.Budget.Reset(id, 1) // the call that checked the new key was counted on the old one
 	}
 	s.Svc.Invalidate(id)
 	s.Svc.Seed(id, "", page)
@@ -104,6 +110,9 @@ func (s *SettingsService) SaveKey(ctx context.Context, p, key string) error {
 	}
 	return nil
 }
+
+// RequestsLeft is the estimate of requests left this hour, per key.
+func (s *SettingsService) RequestsLeft(ctx context.Context) budget.Left { return s.Budget.Left() }
 
 // KeyStatus is one provider's key state for the Keys pane: never more than the last 4 characters.
 type KeyStatus struct {
@@ -191,6 +200,7 @@ func (s *SettingsService) RemoveKey(ctx context.Context, p string) error {
 		return errKeychainDelete
 	}
 	s.Svc.Invalidate(id)
+	s.Budget.Reset(id, 0)
 	if id == provider.GIPHY {
 		s.Clips.Reset() // no key, so no probe until a new key passes a GIFs call
 	}

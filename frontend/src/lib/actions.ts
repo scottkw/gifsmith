@@ -16,7 +16,8 @@ export type ActionId =
   | 'favorite'
   | 'details'
   | 'removeRecent'
-  | 'clearRecents';
+  | 'clearRecents'
+  | 'retry';
 // primary/secondary: the actions ↵ and ⌘↵ run.
 export type ActionCtx = {
   gif: Gif;
@@ -25,6 +26,9 @@ export type ActionCtx = {
   favorited: boolean;
   primary: ActionId;
   secondary: ActionId;
+  // Set for a library entry without details: only Try Again and the library rows apply. filtered = the
+  // filter box has text, where ⌘⌫ edits it.
+  placeholder?: { tryAgain: boolean; filtered: boolean } | null;
 };
 export type ActionRow = { id: ActionId; label: string; hint: string; keys: string; group: number; destructive: boolean };
 
@@ -44,6 +48,7 @@ const onRecents = (c: ActionCtx) => c.tab === 'recents';
 
 // Locked order (D-02). Later plans add rows here once their handlers exist; the menu never changes.
 const ROWS: Row[] = [
+  { id: 'retry', label: 'Try Again', hint: '↵', keys: 'Enter', group: 1, applies: (c) => !!c.placeholder?.tryAgain },
   { id: 'copy', label: media('Copy'), hint: '', keys: '', group: 1 },
   { id: 'paste', label: media('Paste'), hint: '', keys: '', group: 1 },
   { id: 'copyLink', label: 'Copy Link', hint: '⌘⇧C', keys: 'Meta+Shift+C', group: 2, applies: linkable },
@@ -62,17 +67,28 @@ const ROWS: Row[] = [
   { id: 'clearRecents', label: 'Clear Recents', destructive: true, hint: '', keys: '', group: 6, applies: onRecents },
 ];
 
+// Everything else needs the details a placeholder does not have.
+const ON_PLACEHOLDER: ActionId[] = ['retry', 'favorite', 'removeRecent', 'clearRecents'];
+
 // Rows that do not apply are omitted, never greyed (D-03).
 export function buildActions(ctx: ActionCtx): ActionRow[] {
-  return ROWS.filter((r) => r.applies?.(ctx) ?? true).map((r) => ({
-    id: r.id,
-    label: typeof r.label === 'string' ? r.label : r.label(ctx),
-    // ↵ and ⌘↵ go on the rows they run; every other row keeps its own shortcut.
-    hint: r.id === ctx.primary ? '↵' : r.id === ctx.secondary ? '⌘↵' : r.hint,
-    keys: r.id === ctx.primary ? 'Enter' : r.id === ctx.secondary ? 'Meta+Enter' : r.keys,
-    group: r.group,
-    destructive: typeof r.destructive === 'function' ? r.destructive(ctx) : (r.destructive ?? false),
-  }));
+  const held = ctx.placeholder;
+  return ROWS.filter((r) => (!held || ON_PLACEHOLDER.includes(r.id)) && (r.applies?.(ctx) ?? true)).map((r) => {
+    let { hint, keys } = r;
+    // ↵ and ⌘↵ go on the rows they run; every other row keeps its own shortcut. On a placeholder the
+    // chosen actions run nothing.
+    if (!held && r.id === ctx.primary) [hint, keys] = ['↵', 'Enter'];
+    else if (!held && r.id === ctx.secondary) [hint, keys] = ['⌘↵', 'Meta+Enter'];
+    else if (held?.filtered && r.id === 'removeRecent') [hint, keys] = ['', ''];
+    return {
+      id: r.id,
+      label: typeof r.label === 'string' ? r.label : r.label(ctx),
+      hint,
+      keys,
+      group: r.group,
+      destructive: typeof r.destructive === 'function' ? r.destructive(ctx) : (r.destructive ?? false),
+    };
+  });
 }
 
 export function filterActions(rows: ActionRow[], text: string): ActionRow[] {

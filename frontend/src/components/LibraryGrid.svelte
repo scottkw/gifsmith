@@ -3,6 +3,8 @@
   // a 32px provider header per section, then tile rows (tile + 8 px). Tiles carry their flat index.
   import { createVirtualizer } from '@tanstack/svelte-virtual';
   import { untrack } from 'svelte';
+  import type { Gif } from '../lib/api';
+  import type { Placeholder } from '../lib/errors';
   import { rows as toRows, type Section } from '../lib/library';
   import { animates } from '../lib/motion';
   import Tile from './Tile.svelte';
@@ -16,6 +18,10 @@
     favorites,
     badges,
     reduced = false,
+    placeholders,
+    positions,
+    pending,
+    onvisible,
     onselect,
     oncopy,
     onmenu,
@@ -28,6 +34,10 @@
     favorites: Set<string>; // provider:id keys
     badges: boolean; // favorite badges (not on the Favorites tab)
     reduced?: boolean; // prefers-reduced-motion: only the selected tile animates
+    placeholders?: Map<string, Placeholder>; // provider:id keys
+    positions?: Map<string, number>; // provider:id -> 1-based place in the whole list
+    pending?: Set<string>; // provider ids whose header reads Searching…
+    onvisible?: (gifs: Gif[]) => void; // the gifs of the rendered tile rows, overscan included
     onselect: (i: number) => void;
     oncopy: (i: number) => void;
     onmenu: (i: number) => void;
@@ -52,6 +62,13 @@
     const count = rows.length;
     untrack(() => $virt.setOptions({ count }));
   });
+  // Row indexes, not the virtualizer itself: a scroll inside the same rows reports nothing.
+  const first = $derived($virt.getVirtualItems()[0]?.index ?? 0);
+  const last = $derived($virt.getVirtualItems().at(-1)?.index ?? -1);
+  $effect(() => {
+    const gifs = rows.slice(first, last + 1).flatMap((r) => (r.kind === 'tiles' ? r.items : []));
+    untrack(() => onvisible?.(gifs));
+  });
   $effect(() => {
     const row = rows.findIndex((r) => r.kind === 'tiles' && selected >= r.start && selected < r.start + r.items.length);
     if (row >= 0) untrack(() => $virt.scrollToIndex(row, { align: 'auto' }));
@@ -65,11 +82,14 @@
       <div class="row" style="height: {v.size}px; transform: translateY({v.start}px)">
         {#if row.kind === 'header'}
           {@const s = sections[row.section]}
-          <div class="header" role="presentation">{s.label} <span class="count">· {s.items.length}</span></div>
+          <div class="header" role="presentation">
+            {s.label} <span class="count">· {pending?.has(s.provider) ? 'Searching…' : s.items.length}</span>
+          </div>
         {:else}
           <div class="tiles" style="--cols: {cols}; --tile: {tile}px">
             {#each row.items as g, c (c)}
               {@const i = row.start + c}
+              {@const key = `${g.provider}:${g.id}`}
               <Tile
                 gif={g}
                 index={i}
@@ -77,7 +97,9 @@
                 still={!animates(i, selected, reduced)}
                 {overlay}
                 provider={sections[row.section].label}
-                favorite={badges && favorites.has(`${g.provider}:${g.id}`)}
+                favorite={badges && favorites.has(key)}
+                placeholder={placeholders?.get(key)}
+                n={positions?.get(key)}
                 {onselect}
                 {oncopy}
                 {onmenu}
