@@ -92,7 +92,5 @@ export function canonical(accel: string): string {
   return [...names, key.toUpperCase()].join('+');
 }
 
-export const hasModifier = (accel: string) => ['cmd', 'ctrl', 'option'].some((m) => parse(accel).mods.has(m));
-
 // macOS shortcuts Gifsmith refuses (H3), canonical; mirrors Go's systemHotkeys.
 export const DENYLIST = new Set(['Cmd+Q', 'Cmd+W', 'Cmd+H', 'Cmd+M', 'Cmd+TAB', 'Cmd+SPACE', 'Ctrl+SPACE', 'Cmd+Shift+3', 'Cmd+Shift+4', 'Cmd+Shift+5']);
