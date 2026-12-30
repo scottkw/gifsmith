@@ -9,6 +9,7 @@
     copy,
     copySquare,
     copyText,
+    details as lookupDetails,
     download,
     openPage,
     openSettings,
@@ -49,8 +50,9 @@
   } from './lib/api';
   import { updateToastText } from './lib/update';
   import { panelNote, type BudgetKey } from './lib/budget';
-  import { actionErrorText, downloadedText, errorState, libraryErrorText, pagingMessage, providerName, revokedMessage } from './lib/errors';
-  import { buildActions, type ActionId, type ActionRow } from './lib/actions';
+  import { actionErrorText, clipsSpentText, downloadedText, errorState, libraryErrorText, pagingMessage, placeholderFor, providerName, revokedMessage, type Placeholder } from './lib/errors';
+  import { buildActions, ON_PLACEHOLDER, type ActionId, type ActionRow } from './lib/actions';
+  import { begin, fail, forget, isOld, land, needsLookup, onShow, resolve, toAsk, toRetry, type Details } from './lib/details';
   import { move, nearEnd, routeKey } from './lib/grid';
   import { flatItems, moveSectioned, sections } from './lib/library';
   import { placeInDetails, placeMenu } from './lib/popover';
@@ -88,6 +90,7 @@
   type PState = {
     status: Status;
     q: string; // query of the last first-page request; '' = trending (S7 copy, Try Again)
+    itemsQ: string; // query the items answer, older than q while the next first page loads
     items: Gif[];
     next: string; // provider cursor; "" = no more pages
     seq: number; // bumped on every result-set replacement, so a late page is dropped, not appended
@@ -98,10 +101,12 @@
     pageErr: ProviderErr | null; // page 2+ error (S9a/S12a)
     pageErrAt: number;
     stale: boolean; // fetched with old provider parameters: refetch the first page when next shown
+    at: number; // when the first page arrived
   };
   const fresh = (): PState => ({
     status: 'idle',
     q: '',
+    itemsQ: '',
     items: [],
     next: '',
     seq: 0,
@@ -112,6 +117,7 @@
     pageErr: null,
     pageErrAt: 0,
     stale: false,
+    at: 0,
   });
   const states = $state<Record<SlotId, PState>>({ giphy: fresh(), clips: fresh(), klipy: fresh(), finergifs: fresh() });
   let { initial }: { initial: SettingsSnapshot } = $props();
@@ -175,11 +181,30 @@
   let library = $state<Library | null>(null); // null until the first load answers
   let libSlow = $state(false); // the load has not answered within LIBRARY_SKELETON_MS
   let libSeq = 0;
+  let reading = $state(false); // a library read is in flight
   const keyOf = (g: Gif) => `${g.provider}:${g.id}`;
   const noop = () => {};
-  // The query filters library titles locally: no request, no debounce (D-06).
-  const libSections = $derived(libTab && library ? sections(library[libTab].map((e) => e.gif), query) : []);
+  // GIPHY and Clips entries are saved as IDs: their details come from GIPHY when shown (GPHY-02) and are
+  // held here, for both library tabs, never on disk. An entry without them is a placeholder (GPHY-04).
+  let details = $state.raw<Details>({});
+  let visible = $state.raw<Gif[]>([]); // the library grid's rendered tiles
+  const saved = $derived(libTab && library ? library[libTab].map((e) => e.gif) : []);
+  const libGifs = $derived(saved.map((g) => resolve(g, details)));
+  const placeholders = $derived(
+    new Map(
+      saved.flatMap((g): [string, Placeholder][] => {
+        const p = placeholderFor(g, details[keyOf(g)], now);
+        return p ? [[keyOf(g), p]] : [];
+      }),
+    ),
+  );
+  const positions = $derived(new Map(flatItems(sections(libGifs, '')).map((g, i) => [keyOf(g), i + 1])));
+  // The query filters library titles locally: no request, no debounce (D-06). A placeholder has no
+  // title to judge, so it stays.
+  const libSections = $derived(libTab && library ? sections(libGifs, query, (g) => placeholders.has(keyOf(g))) : []);
   const libItems = $derived(flatItems(libSections));
+  // Sections still being looked up for a filter; their header says Searching….
+  const pending = $derived(new Set<string>(query.trim() ? libItems.filter((g) => placeholders.get(keyOf(g))?.loading).map((g) => g.provider) : []));
   const favKeys = $derived(new Set(library?.favorites.map((e) => keyOf(e.gif)) ?? []));
   // What the selection indexes: the library's flat item list, or the provider grid.
   const items = $derived(libTab ? libItems : cur.items);
@@ -188,8 +213,10 @@
   const secondary = $derived(actionFor(prefs.secondaryAction as ActionId, 'paste', items[selected]));
   const libName = $derived(libTab ? libraryTab(libTab).label : '');
   const detail = $derived(detailsOpen ? items[selected] : undefined);
+  // Set when the selected item has no details: nothing to copy, open or save.
+  const unloaded = $derived(libTab && items[selected] ? placeholders.get(keyOf(items[selected])) : undefined);
 
-  const footerCenter = $derived(status || items[selected]?.title || '');
+  const footerCenter = $derived(status || unloaded?.sentence || items[selected]?.title || '');
   const busy = $derived(!libTab && (cur.status === 'loading' || cur.status === 'refreshing'));
   // Library attribution follows the selected item's provider; nothing selected, nothing shown.
   const attribution = $derived(
@@ -242,13 +269,25 @@
   const cardMessage = $derived(cur.err?.kind === 'key_rejected' ? revokedMessage(slot.keyLabel!) : '');
   let setup = $state<SetupCard>();
   // Error copy comes only from errors.ts rows, never from the caught error's text.
-  const errView = $derived(cur.status === 'error' && cur.err ? errorState(cur.err, now, cur.errAt) : null);
+  // 02 IN-08: with the one Clips re-check used up, its error offers nothing that cannot work. The GIPHY
+  // request before the check keeps its own error (provider giphy), and a rate limit uses nothing up.
+  const clipsSpent = $derived(!!statuses?.clips?.clipsSpent);
+  const errView = $derived.by(() => {
+    const view = cur.status === 'error' && cur.err ? errorState(cur.err, now, cur.errAt) : null;
+    const spent = active === 'clips' && clipsSpent && cur.err?.provider === 'clips' && cur.err.kind !== 'rate_limited';
+    return view && spent ? { ...view, body: clipsSpentText, tryAgain: false } : view;
+  });
   const pageView = $derived(
     cur.paging === 'error' && cur.pageErr
       ? { note: pagingMessage(cur.pageErr, now, cur.pageErrAt), state: errorState(cur.pageErr, now, cur.pageErrAt) }
       : null,
   );
-  const retryAt = $derived(errView?.retryAt ?? pageView?.state?.retryAt);
+  // The end of the soonest wait among what is shown.
+  const retryAt = $derived.by(() => {
+    if (!libTab) return errView?.retryAt ?? pageView?.state?.retryAt;
+    const waits = [...placeholders.values()].flatMap((p) => p.retryAt ?? []);
+    return waits.length ? Math.min(...waits) : undefined;
+  });
 
   // Rate-limit countdown: refresh the copy once a minute and exactly when the window ends.
   $effect(() => {
@@ -263,15 +302,76 @@
     };
   });
 
+  // What is visible, or all of it under filter text, and not asked yet. A lookup in flight or failed
+  // counts as asked, so this settles. Not while the list is being read: each request counts, and the
+  // list on screen may be an older one.
+  $effect(() => {
+    const want = query.trim() ? 'all' : visible;
+    const d = details;
+    if (reading || !libTab || !library || library.unreadable.includes(libTab)) return;
+    const asks = toAsk(saved, d, want);
+    untrack(() => asks.forEach((r) => lookup(r.provider, r.ids)));
+  });
+
+  async function lookup(provider: 'giphy' | 'clips', ids: string[]) {
+    details = begin(details, provider, ids);
+    try {
+      const answer = await lookupDetails(provider, ids);
+      applyDetails(land(details, provider, ids, answer, Date.now()));
+    } catch (e) {
+      now = Date.now();
+      applyDetails(fail(details, provider, ids, providerError(e) ?? { kind: 'http', provider }, now));
+    }
+  }
+
+  // An answer can change which entries are shown: the selected one stays selected while it is.
+  function applyDetails(next: Details) {
+    const g = libTab ? items[selected] : undefined;
+    details = next;
+    if (!g) return;
+    reselect(keyOf(g));
+    if (menuOpen && (!items[selected] || keyOf(items[selected]) !== keyOf(g))) closeMenu(); // its item left
+  }
+
+  // A filter's first title match, else the first entry.
+  function firstPick() {
+    const i = query.trim() ? libItems.findIndex((g) => !placeholders.has(keyOf(g))) : -1;
+    return i >= 0 ? i : libItems.length ? 0 : -1;
+  }
+
+  // Selects k in the library list; if it is gone, the selection clamps.
+  function reselect(k: string) {
+    const i = libItems.findIndex((g) => keyOf(g) === k);
+    selected = i >= 0 ? i : Math.min(Math.max(selected, 0), libItems.length - 1);
+    if (!libItems[selected]) detailsOpen = false;
+  }
+
+  // Showing a library tab asks for failed lookups once more and drops answers over 10 minutes old.
+  function reshow() {
+    now = Date.now();
+    applyDetails(onShow(details, now));
+  }
+
+  // Try Again: the selected entry and the other failed ones of its provider, one request.
+  function tryAgain() {
+    const g = items[selected];
+    if (!g || !unloaded?.tryAgain) return;
+    const r = toRetry(saved, details, g);
+    if (r.ids.length) lookup(r.provider, r.ids);
+  }
+
   const byId = (list: ProviderStatus[]) => Object.fromEntries(list.map((p) => [p.id, p]));
   // One retry: without statuses the panel stays blank (02 IN-06).
   // shortcut: a bridge that fails twice still leaves it blank; add a message with Try Again if that is ever seen.
   const fetchProviders = () => providers().catch(providers);
   async function refreshProviders() {
     const before = clipsState;
+    const hadKey = statuses?.giphy?.configured;
     const list = await fetchProviders().catch(() => null);
     if (!list) return; // keep what is shown; the next providers:changed reads again
     statuses = byId(list);
+    // A first key: what failed without one is asked again. Only then: a lookup itself can reject a key.
+    if (hadKey === false && giphyKey) applyDetails(forget(details, 'all'));
     // IN-04: Clips just became enabled, so an error stored before (e.g. GIPHY offline at boot) is stale.
     // Only on enabled: clearing on 'unknown' would re-probe after every failed probe.
     if (clipsEnabled && clipsState !== before && states.clips.status === 'error') setResults('clips', null, null);
@@ -296,6 +396,10 @@
       if ((await checkClips()) === 'enabled') await refreshProviders();
     } catch (e) {
       if (mine !== s.seq) return;
+      // Read first, so the error knows whether the re-check is used up; a new key may land meanwhile.
+      const list = await fetchProviders().catch(() => null);
+      if (mine !== s.seq) return;
+      if (list) statuses = byId(list);
       s.status = 'error';
       s.err = providerError(e) ?? { kind: 'http', provider: 'clips' };
       now = s.errAt = Date.now();
@@ -324,11 +428,12 @@
       if (!keepStatus && !toastAction) setStatus('');
       keepStatus = false;
       needsAccessibility = false;
+      if (libTab) reshow();
       refreshLibrary(); // a copy or paste while hidden may have changed Recents
       // Registering the hotkey at launch emits no settings:changed, so the first snapshot can be too old.
       const seen = settingsEvents;
       snapshot().then((s) => seen === settingsEvents && onSettings(s), () => {});
-      if (!libTab && states[active].stale) show(active);
+      if (!libTab && (dropOld(active) || states[active].stale)) show(active);
       if (card) setup?.focus();
       else {
         input.focus();
@@ -367,6 +472,7 @@
   // Reads the saved lists (local files only). The selected item stays selected when it is still there.
   async function refreshLibrary(want?: string) {
     const seq = ++libSeq;
+    reading = true;
     const slow = setTimeout(() => (libSlow = true), LIBRARY_SKELETON_MS);
     try {
       const snap = await loadLibrary();
@@ -376,14 +482,14 @@
       if (seq === libSeq && !library) library = { favorites: [], recents: [], searches: {}, unreadable: ['favorites', 'recents'], canUndo: false };
     } finally {
       clearTimeout(slow);
-      if (seq === libSeq) libSlow = false;
+      if (seq === libSeq) reading = libSlow = false;
     }
   }
 
   // A change Go has answered is newer than any read still in flight: that one is dropped (03 IN-01).
   function supersedeReads() {
     libSeq++;
-    libSlow = false;
+    reading = libSlow = false;
   }
 
   // Applies a snapshot and reselects `want` (default: the selected item; '' = the first one); if it
@@ -392,9 +498,8 @@
     const prev = want ?? (libTab && items[selected] ? keyOf(items[selected]) : '');
     library = snap;
     if (!libTab) return;
-    const i = want === '' && libItems.length ? 0 : libItems.findIndex((g) => keyOf(g) === prev);
-    selected = i >= 0 ? i : Math.min(Math.max(selected, 0), libItems.length - 1);
-    if (!libItems[selected]) detailsOpen = false;
+    if (want === '' && libItems.length) selected = firstPick();
+    else reselect(prev);
   }
 
   // The Clips probe only means something after a GIPHY GIFs success with the key, so a start goes
@@ -410,10 +515,12 @@
     s.status = 'idle';
     s.err = null;
     const g = states.giphy;
-    if (g.stale || !g.items.length) await runFirst('giphy', ''); // never rejects: it holds its error
+    // With the re-check used up Go only repeats its stored answer: no GIPHY request before it.
+    const spent = clipsSpent;
+    if (!spent && (g.stale || !g.items.length)) await runFirst('giphy', ''); // never rejects: it holds its error
     if (starting === mine) starting = -1;
     if (mine !== s.seq || active !== 'clips' || clipsEnabled) return;
-    if (g.status !== 'error') return recheckClips();
+    if (spent || g.status !== 'error') return recheckClips();
     // No probe will run: show GIPHY's error here (a rejected key gets the Go to GIPHY message).
     s.status = 'error';
     s.err = g.err;
@@ -465,7 +572,7 @@
     savedKey = '';
     clearTimeout(saveTimer);
     if (libTab) {
-      selected = libItems.length ? 0 : -1;
+      selected = firstPick();
       return;
     }
     if (!wanted()) show(active); // trending or S8 at once, no debounce
@@ -521,6 +628,15 @@
     else runFirst(p, q);
   }
 
+  // GIPHY and Clips answers are shown for 10 minutes ([Reload]): older ones are cleared before the next
+  // fetch and when their tab or the panel is shown, never while they stay on screen. True = cleared.
+  function dropOld(p: SlotId): boolean {
+    const s = states[p];
+    if (!needsLookup(p) || (s.status !== 'ready' && s.status !== 'empty') || !isOld(s.at, Date.now())) return false;
+    setResults(p, null, null);
+    return true;
+  }
+
   // Shows p's own state, fetching only when what it holds belongs to another query or is stale.
   function show(p: SlotId) {
     const s = states[p];
@@ -539,6 +655,7 @@
       active = p;
       libTab = null;
       clearTransient();
+      dropOld(p);
       selected = states[p].items.length ? 0 : -1;
       if (p === 'clips' && clipsState === 'unknown') bootClips();
       else show(p);
@@ -553,9 +670,11 @@
     clearTimeout(timer); // a pending provider search must not fire for the filter text
     if (libTab !== id) {
       libTab = id;
+      visible = []; // the other grid's tiles
       clearTransient();
-      selected = libItems.length ? 0 : -1;
+      selected = firstPick();
     }
+    reshow();
     refreshLibrary(''); // '' = no item to keep: the first item of the fresh list
     tick().then(() => input.focus());
   }
@@ -585,6 +704,7 @@
     const s = states[p];
     const call = (cursor: string) => (q ? search(p, q, cursor) : trending(p, cursor));
     s.stale = false; // fetching with the current settings now (04 IN-F04)
+    dropOld(p); // over old results the skeleton shows, not the old grid
     s.q = q;
     s.status = s.items.length ? 'refreshing' : 'loading';
     try {
@@ -606,6 +726,7 @@
     cancel(`page:${p}`);
     s.seq++;
     s.items = page?.items ?? [];
+    if (page) [s.at, s.itemsQ] = [Date.now(), s.q];
     s.next = page?.next ?? '';
     s.more = more;
     s.paging = page && !s.next ? 'end' : 'idle';
@@ -704,6 +825,11 @@
           else if (a === 'copy' && !libTab && errView?.tryAgain) retry();
           return;
         }
+        // On a placeholder ↵ is Try Again and ⌘↵ is nothing.
+        if (unloaded) {
+          if (a === 'copy') runAction('retry');
+          return;
+        }
         runAction(a === 'copy' ? primary : secondary);
         return;
       case 'copyLink':
@@ -788,6 +914,7 @@
       favorited: favKeys.has(keyOf(g)),
       primary,
       secondary,
+      placeholder: unloaded ? { tryAgain: unloaded.tryAgain, filtered: !!query } : null,
     });
     menuOpen = true;
     await tick(); // measure the rendered menu, then place it before the browser paints
@@ -817,7 +944,12 @@
   function runAction(id: ActionId) {
     if (menuOpen) closeMenu();
     const g = items[selected];
+    // Every other action needs details a placeholder does not have.
+    if (unloaded && !ON_PLACEHOLDER.includes(id)) return;
     switch (id) {
+      case 'retry':
+        tryAgain();
+        return;
       case 'copy':
       case 'paste':
         run(id);
@@ -936,7 +1068,7 @@
     copying = true;
     // Copying from a searched provider grid saves that search (D-13); trending and library filters never do.
     const p = active;
-    const searched = libTab ? '' : states[p].q;
+    const searched = libTab ? '' : states[p].itemsQ;
     const busy = () => {
       overlay = true;
       setStatus(crop ? 'Cropping…' : 'Copying…');
@@ -944,7 +1076,7 @@
     const busyTimer = crop ? setTimeout(busy, CROP_BUSY_MS) : undefined;
     if (!crop) busy();
     try {
-      const r = await call(g);
+      const r = await call({ ...g, query: searched }); // Go keeps it with a recent (07-05)
       if (searched) saveSearch(p, searched).then(() => refreshLibrary(), noop);
       if (!pasteIt) {
         setStatus(r.message, 'success');
@@ -1069,6 +1201,7 @@
       <div class="details-layer">
         <DetailsPane
           gif={detail}
+          placeholder={unloaded}
           favorited={favKeys.has(keyOf(detail))}
           onopenpage={() => openItem(detail, openPage)}
           onopensource={() => openItem(detail, openSource)}
@@ -1100,7 +1233,7 @@
         {:else if !library[libTab].length && libTab === 'favorites'}
           <StateMessage
             heading="No favorites yet"
-            body="Press ⌘⇧F on any GIF to save it here. Favorites open instantly, even offline or when a provider's request limit is reached."
+            body="Press ⌘⇧F on any GIF to save it here. GIPHY and Clips favorites are loaded from GIPHY when you view them."
           />
         {:else if !library[libTab].length}
           <StateMessage heading="No recent GIFs" body="GIFs you copy or paste show up here, newest first." />
@@ -1118,11 +1251,15 @@
               favorites={favKeys}
               badges={libTab !== 'favorites'}
               reduced={reducedMotion}
+              {placeholders}
+              {positions}
+              {pending}
+              onvisible={(gifs) => (visible = gifs)}
               onselect={select}
               onmenu={contextMenu}
               oncopy={(i) => {
                 select(i);
-                run('copy');
+                runAction(unloaded ? 'retry' : 'copy'); // a double-click on a placeholder is ↵
               }}
             />
           {/key}
@@ -1233,6 +1370,7 @@
     primary={shortLabel(primary)}
     secondary={shortLabel(secondary)}
     text={footerCenter}
+    placeholder={unloaded ? { tryAgain: unloaded.tryAgain, remove: !query } : null}
     {tone}
     {needsAccessibility}
     onenable={enableAutoPaste}
