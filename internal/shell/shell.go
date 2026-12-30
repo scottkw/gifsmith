@@ -153,16 +153,18 @@ func (s *Shell) Toggle() {
 		s.panel.Hide()
 		return
 	}
-	s.show()
+	s.show("")
 }
 
 func (s *Shell) Show() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.show()
+	s.show("")
 }
 
-func (s *Shell) show() {
+// show shows the panel. tab names the library tab the caller opens next ("" = none), so the page
+// fetches nothing for the provider tab it is about to leave.
+func (s *Shell) show(tab string) {
 	app, err := s.plat.FrontmostApp()
 	if err != nil {
 		log.Printf("frontmost app: %v", err)
@@ -175,7 +177,7 @@ func (s *Shell) show() {
 	s.panel.Show()
 	s.panel.Focus() // Show() alone never makes a non-activating panel key
 	s.plat.FocusWebView(s.panel.NativeWindow())
-	s.app.Event.Emit("panel:show")
+	s.app.Event.Emit("panel:show", tab)
 }
 
 // ShowTab shows the panel if needed and asks the page for a library tab; the page hides the panel
@@ -185,7 +187,7 @@ func (s *Shell) ShowTab(tab string) {
 	defer s.mu.Unlock()
 	visible := s.panel.IsVisible()
 	if !visible {
-		s.show()
+		s.show(tab)
 	}
 	s.app.Event.Emit("panel:open-tab", map[string]any{"tab": tab, "wasVisible": visible})
 }

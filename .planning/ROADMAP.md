@@ -117,17 +117,17 @@ Plans:
 Plans:
 **Wave 1**
 
-- [ ] 07-01-PLAN.md — Request counter, the panel note and the Settings estimate, and the wasted requests removed
-- [ ] 07-02-PLAN.md — Placeholder building blocks and the user's GIPHY check script
+- [x] 07-01-PLAN.md — Request counter, the panel note and the Settings estimate, and the wasted requests removed
+- [x] 07-02-PLAN.md — Placeholder building blocks and the user's GIPHY check script
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
-- [ ] 07-03-PLAN.md — No GIPHY caching in Go, lookup by ID, Clips re-check state
+- [x] 07-03-PLAN.md — No GIPHY caching in Go, lookup by ID, Clips re-check state
 
 **Wave 3** *(blocked on Wave 2 completion; merge 07-04 before 07-05)*
 
-- [ ] 07-04-PLAN.md — Favorites and Recents load from GIPHY, placeholders, filter, 10-minute refetch
-- [ ] 07-05-PLAN.md — Library files with IDs only, conversion with a 30-day backup, search text on recents
+- [x] 07-04-PLAN.md — Favorites and Recents load from GIPHY, placeholders, filter, 10-minute refetch
+- [x] 07-05-PLAN.md — Library files with IDs only, conversion with a 30-day backup, search text on recents
 
 **Wave 4** *(blocked on Wave 3 completion)*
 

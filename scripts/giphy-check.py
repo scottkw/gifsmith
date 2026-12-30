@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # The one-minute GIPHY check for Gifsmith. It answers what GIPHY's docs do not say: how an unknown ID
-# comes back in a lookup of many IDs, and whether your key can look up a Clip.
+# comes back in a lookup of many IDs (GIFs and Clips), whether your key can look up a Clip, and whether
+# the answers carry the addresses Gifsmith needs.
 #
 #   python3 -I scripts/giphy-check.py
 #
@@ -64,6 +65,11 @@ def yes(value):
     return "yes" if value else "no"
 
 
+def rendition(item, name):
+    """item's images.<name>.url, or None."""
+    return ((item.get("images") or {}).get(name) or {}).get("url")
+
+
 def trending(base, key):
     """Up to 99 real IDs from two pages: with the made-up one, as many as the app's largest lookup."""
     ids = []
@@ -101,6 +107,10 @@ def lookup(base, key, real):
         print("   made-up ID: %s" % fate)
         print("   order kept: %s" % (yes(back == [i for i in real if i in back]) if back else "nothing to compare"))
         print("   response_id set: %s" % yes(response_id))
+        # Gifsmith cannot show a GIF without both (gif in internal/provider/giphy).
+        returned = [item for item in data if item and item.get("id") in real]
+        print("   returned GIFs without images.fixed_width.url: %d, without images.original.url: %d"
+              % tuple(sum(not rendition(item, name) for item in returned) for name in ("fixed_width", "original")))
     elif status in (400, 404):
         print("   made-up ID: made the whole answer fail")
     else:
@@ -110,9 +120,11 @@ def lookup(base, key, real):
 
 
 def clip_lookup(base, key, clip):
-    params = {"api_key": key, "ids": clip, "limit": 1}
+    params = {"api_key": key, "ids": clip + "," + MADE_UP, "limit": 2}
     status, headers, body = request("4. Clip lookup", base, "/v1/content", params)
     if status != 200:
+        if status in (400, 404):
+            print("   made-up ID: made the whole Clip answer fail")
         if status is not None:
             limit_headers(headers)
         return
@@ -121,6 +133,7 @@ def clip_lookup(base, key, clip):
     print("   the Clip came back: %s" % yes(found))
     # The renditions Gifsmith copies (clipRendition in internal/provider/giphy).
     print("   it has an MP4: %s" % yes(any((assets.get(k) or {}).get("url") for k in ("720p", "480p", "1080p", "360p"))))
+    print("   it has images.fixed_width.url: %s" % yes(found and rendition(found[0], "fixed_width")))
 
 
 def clip_id(typed):
@@ -181,6 +194,8 @@ def self_test():
         if mode[0] == "redirect first" or (mode[0] == "redirect lookup" and path == "/v1/gifs"):
             return 302, {"Location": other + path + "?api_key=" + key}, {}
         meta = {"status": 200, "response_id": "abc"}
+        address = {"url": "https://media.example/x.gif"}
+        images = {"fixed_width": address, "original": address}
         if path == "/v1/gifs/trending":
             first = int(query["offset"][0])
             return 200, {}, {"data": [{"id": i} for i in ids[first:first + int(query["limit"][0])]], "meta": meta}
@@ -188,7 +203,11 @@ def self_test():
         if path == "/v1/content":
             if mode[0] == "403 clip":
                 return 403, {}, {}
-            clip = {"id": asked[0], "video": {"assets": {"720p": {"url": "https://media.example/x.mp4"}}}}
+            if mode[0] == "404 clip":
+                return 404, {}, {}
+            clip = {"id": asked[0], "title": key, "images": images, "video": {"assets": {"720p": {"url": "https://media.example/x.mp4"}}}}
+            if mode[0] == "bare clip":
+                clip = {"id": asked[0]}
             return 200, {}, {"data": [clip], "meta": meta}
         if mode[0] == "404":
             return 404, {"Retry-After": "30"}, {}
@@ -199,7 +218,11 @@ def self_test():
         if mode[0] == "null":
             data = [None if i == MADE_UP else {"id": i} for i in reversed(asked)]
         else:  # "omit": the unknown ID is left out. The answer also repeats the key, which must not be printed.
-            data = [{"id": i, "title": key} for i in asked if i != MADE_UP]
+            data = [{"id": i, "title": key, "images": images} for i in asked if i != MADE_UP]
+        if mode[0] == "no fixed_width":
+            data[0] = {"id": data[0]["id"], "images": {"original": address}}
+            data[1] = {"id": data[1]["id"], "images": {"fixed_width": address, "original": {"url": ""}}}
+            data[2] = {"id": data[2]["id"]}
         if mode[0] == "cut":
             data = data[:50]
         headers = {"X-RateLimit-Remaining": "97", "X-RateLimit-Reset": key}
@@ -242,11 +265,19 @@ def self_test():
     cases = [
         ("unknown ID left out", "omit", clip, 4, [
             "1. Trending: HTTP 200", "3. Lookup by ID: HTTP 200", "asked for 100, returned 99", "real IDs that came back: 99 of 99",
-            "made-up ID: left out", "order kept: yes", "response_id set: yes", "answer size: 0.00 MB", limits,
-            "4. Clip lookup: HTTP 200", "the Clip came back: yes", "it has an MP4: yes"]),
+            "made-up ID: left out", "order kept: yes", "response_id set: yes", "answer size: 0.02 MB", limits,
+            "returned GIFs without images.fixed_width.url: 0, without images.original.url: 0",
+            "4. Clip lookup: HTTP 200", "the Clip came back: yes", "it has an MP4: yes", "it has images.fixed_width.url: yes"]),
+        ("GIFs without an address Gifsmith needs", "no fixed_width", "", 3, [
+            "returned GIFs without images.fixed_width.url: 2, without images.original.url: 2"]),
+        ("a Clip without renditions", "bare clip", clip, 4, [
+            "the Clip came back: yes", "it has an MP4: no", "it has images.fixed_width.url: no"]),
+        ("whole Clip answer 404", "404 clip", clip, 4, ["4. Clip lookup: HTTP 404", "made-up ID: made the whole Clip answer fail"]),
         ("unknown ID as null", "null", "", 3, [
             "asked for 100, returned 99", "made-up ID: returned empty", "order kept: no", "4. Clip lookup: skipped"]),
-        ("unknown ID as an empty object", "hollow", "", 3, ["asked for 100, returned 100", "made-up ID: returned empty", "order kept: yes"]),
+        ("unknown ID as an empty object", "hollow", "", 3, [
+            "asked for 100, returned 100", "made-up ID: returned empty", "order kept: yes",
+            "returned GIFs without images.fixed_width.url: 99, without images.original.url: 99"]),
         ("a lookup cut to 50", "cut", "", 3, ["asked for 100, returned 50", "real IDs that came back: 50 of 99"]),
         ("whole answer 404", "404", "", 3, [
             "3. Lookup by ID: HTTP 404", "made-up ID: made the whole answer fail", "limit headers: Retry-After 30"]),
@@ -289,10 +320,12 @@ def self_test():
                 asked = query["ids"][0].split(",")
                 if asked[3:4] != [MADE_UP] or query["limit"] != [str(len(asked))]:
                     problems.append("the lookup is not the app's: made-up ID fourth, limit = number of IDs")
-            if path == "/v1/content" and query["ids"] != ["clipID123"]:
-                problems.append("wrong Clip ID")
-        if key in text:
+            if path == "/v1/content" and (query["ids"] != ["clipID123," + MADE_UP] or query["limit"] != ["2"]):
+                problems.append("the Clip lookup is not the Clip and the made-up ID")
+        if key in text:  # the fake also sends it as every title
             problems.append("THE KEY IS IN THE OUTPUT")
+        if "media.example" in text:
+            problems.append("an address is in the output")
         if (code == 0) != (requests >= 3):
             problems.append("exit code %r" % code)
         print("%-4s %s" % ("FAIL" if problems else "ok", name))

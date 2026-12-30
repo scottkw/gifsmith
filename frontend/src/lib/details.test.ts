@@ -68,6 +68,13 @@ test('held, loading, gone and failed entries are left out; a screen of held tile
   assert.deepEqual(toAsk(all, d, all.slice(0, 4)), []);
 });
 
+test('unchecked entries of a lookup a rate limit cut short say so, until its end', () => {
+  const limited = { kind: 'rate_limited', provider: 'giphy', retryAfterSec: 120 };
+  const d = land({}, 'giphy', ['a', 'b'], { items: [gif('giphy', 'a')], unchecked: ['b'], limited }, AT);
+  assert.deepEqual(d['giphy:b'], { state: 'failed', err: limited, at: AT });
+  assert.equal(placeholderFor(gif('giphy', 'b'), d['giphy:b'], AT)?.tryAgain, false);
+});
+
 test('land takes only asked IDs and matches by ID, not by place', () => {
   const asked = ['a', 'b', 'c'];
   const d = land({}, 'giphy', asked, { items: [gif('giphy', 'c', 'C'), gif('giphy', 'x', 'X'), gif('giphy', 'a', 'A')], unchecked: ['z'] }, AT);

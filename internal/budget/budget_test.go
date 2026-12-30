@@ -141,14 +141,19 @@ func record(c *Counter, n, status int) {
 }
 
 func Test429IsZeroUntilASuccess(t *testing.T) {
-	c := Open(t.TempDir(), newClock().now)
+	clk := newClock()
+	c := Open(t.TempDir(), clk.now)
 	record(c, 3, 200)
 	record(c, 1, 429)
 	want(t, c, 0, 100)
 	record(c, 1, 500) // a failure that is not a 429 does not clear it
 	want(t, c, 0, 100)
+	clk.add(59 * time.Second)
+	record(c, 1, 200) // sent before the 429 and answered after it: the block still refuses requests
+	want(t, c, 0, 100)
+	clk.add(time.Second)
 	record(c, 1, 200)
-	want(t, c, 94, 100) // six calls in the last hour
+	want(t, c, 93, 100) // seven calls in the last hour
 }
 
 func Test429EndsAfterAnHour(t *testing.T) {
@@ -185,10 +190,12 @@ func Test101CallsWithFailuresKeepTheEstimate(t *testing.T) {
 }
 
 func Test429EndsNoEstimate(t *testing.T) {
-	c := Open(t.TempDir(), newClock().now)
+	clk := newClock()
+	c := Open(t.TempDir(), clk.now)
 	record(c, 101, 200)
 	record(c, 1, 429)
 	want(t, c, 0, 100)
+	clk.add(time.Minute)
 	record(c, 1, 200) // the 101 before the 429 are no evidence any more
 	want(t, c, 0, 100)
 }

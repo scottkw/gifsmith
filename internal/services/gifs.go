@@ -76,9 +76,10 @@ func (s *GifService) call(ctx context.Context, op, p string, get func(provider.I
 	if id == provider.Clips && s.Clips.State() != search.ClipsEnabled {
 		return provider.Page{}, &provider.Error{Kind: provider.ClipsDisabled, Provider: provider.Clips}
 	}
+	used := s.key(id)
 	page, err := get(id)
 	logProviderErr(op, p, err)
-	s.markRejected(err)
+	s.markRejected(err, used)
 	if err != nil && ctx.Err() != nil {
 		return provider.Page{}, nil // the webview cancelled: an error now would surface as an unhandled rejection
 	}
@@ -88,11 +89,21 @@ func (s *GifService) call(ctx context.Context, op, p string, get func(provider.I
 	return page, err
 }
 
+// key is the stored key p's requests use ("" = none): Clips use the GIPHY key.
+func (s *GifService) key(p provider.ID) string {
+	if p == provider.Clips {
+		p = provider.GIPHY
+	}
+	k, _ := s.Keys.Get(p)
+	return k
+}
+
 // markRejected makes the Keys pane show Rejected, as the panel does, when err says the vendor refused
-// the key. A refused GIPHY key no longer counts as proven for the Clips probe.
-func (s *GifService) markRejected(err error) {
+// used, the key the request was made with, and that is still the stored one. A refused GIPHY key no
+// longer counts as proven for the Clips probe.
+func (s *GifService) markRejected(err error, used string) {
 	var pe *provider.Error
-	if !errors.As(err, &pe) || pe.Kind != provider.KeyRejected {
+	if !errors.As(err, &pe) || pe.Kind != provider.KeyRejected || s.key(pe.Provider) != used {
 		return
 	}
 	kp := pe.Provider
@@ -117,6 +128,7 @@ func (s *GifService) Details(ctx context.Context, p string, ids []string) (searc
 		slices.ContainsFunc(ids, func(v string) bool { return v == "" || len(v) > provider.MaxIDBytes }) {
 		return search.Found{}, errInvalidLookup
 	}
+	used := s.key(id)
 	found, err := s.Svc.Lookup(ctx, id, ids)
 	// For a Clips lookup these mean the key is not approved for Clips: the GIPHY key itself is not marked.
 	var pe *provider.Error
@@ -124,7 +136,7 @@ func (s *GifService) Details(ctx context.Context, p string, ids []string) (searc
 		err = &provider.Error{Kind: provider.ClipsDisabled, Provider: provider.Clips, Status: pe.Status}
 	}
 	logProviderErr("details", p, err)
-	s.markRejected(err)
+	s.markRejected(err, used)
 	return found, err
 }
 

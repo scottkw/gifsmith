@@ -16,7 +16,12 @@ export interface Found {
     "items": provider$0.Gif[] | null;
 
     /**
-     * asked, but GIPHY gave no answer about them
+     * asked, but no usable answer: none, or an incomplete item
      */
     "unchecked": string[] | null;
+
+    /**
+     * Limited is the 429 that cut the lookup short, so the unchecked entries can say when to try again.
+     */
+    "limited"?: provider$0.Error | null;
 }
