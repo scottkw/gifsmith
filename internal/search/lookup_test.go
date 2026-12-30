@@ -11,7 +11,7 @@ import (
 	"gifsmith/internal/provider"
 )
 
-// lookupProv answers ByID with every asked ID except "gone" ones, and records each batch. A batch
+// lookupProv answers ByID with every asked ID except "gone" ones ("bad" ones are unusable), and records each batch. A batch
 // with a "dead" ID gets status404 (the whole batch); fail overrides the answer of request n (from 1).
 type lookupProv struct {
 	fakeProv
@@ -20,30 +20,33 @@ type lookupProv struct {
 	batches   [][]string
 }
 
-func (f *lookupProv) ByID(ctx context.Context, ids []string) ([]provider.Gif, error) {
+func (f *lookupProv) ByID(ctx context.Context, ids []string) ([]provider.Gif, []string, error) {
 	f.batches = append(f.batches, slices.Clone(ids))
 	if f.fail != nil {
 		if err := f.fail(len(f.batches)); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	items := []provider.Gif{}
+	items, unusable := []provider.Gif{}, []string(nil)
 	for _, id := range ids {
 		if strings.HasPrefix(id, "dead") {
 			status := f.status404
 			if status == 0 {
 				status = 404
 			}
-			return nil, &provider.Error{Kind: provider.HTTP, Provider: provider.GIPHY, Status: status}
+			return nil, nil, &provider.Error{Kind: provider.HTTP, Provider: provider.GIPHY, Status: status}
 		}
-		if !strings.HasPrefix(id, "gone") {
+		switch {
+		case strings.HasPrefix(id, "bad"):
+			unusable = append(unusable, id)
+		case !strings.HasPrefix(id, "gone"):
 			items = append(items, provider.Gif{ID: id})
 		}
 	}
-	return items, nil
+	return items, unusable, nil
 }
 
 func lookupSetup(p provider.ID) (*Service, *lookupProv) {
@@ -197,6 +200,22 @@ func TestLookupOneDeadOfTwo(t *testing.T) {
 		if err != nil || !slices.Equal(found, []string{"g1"}) || len(unchecked) != 0 || len(f.batches) != 3 {
 			t.Errorf("%v: found %v, unchecked %v, %d requests, %v; want g1, none, 3", ids, found, unchecked, len(f.batches), err)
 		}
+	}
+}
+
+// Unusable items stay unchecked, also when a later request fails.
+func TestLookupUnusableKept(t *testing.T) {
+	s, f := lookupSetup(provider.GIPHY)
+	f.fail = func(n int) error {
+		if n == 3 {
+			return &provider.Error{Kind: provider.RateLimited, Provider: provider.GIPHY}
+		}
+		return nil
+	}
+	got, err := s.Lookup(ctx, provider.GIPHY, []string{"bad-1", "g1", "dead-1", "g2"}) // 404, [bad-1 g1] ok, 429
+	found, unchecked := sorted(t, got)
+	if err != nil || !slices.Equal(found, []string{"g1"}) || !slices.Equal(unchecked, []string{"bad-1", "dead-1", "g2"}) {
+		t.Errorf("found %v, unchecked %v, %v", found, unchecked, err)
 	}
 }
 

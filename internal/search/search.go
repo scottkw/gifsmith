@@ -215,12 +215,12 @@ func dedupe(p provider.ID, pg provider.Page) provider.Page {
 // it did not return it. Neither list is ever nil.
 type Found struct {
 	Items     []provider.Gif `json:"items"`     // match by ID, never by place
-	Unchecked []string       `json:"unchecked"` // asked, but GIPHY gave no answer about them
+	Unchecked []string       `json:"unchecked"` // asked, but no usable answer: none, or an incomplete item
 }
 
 // byID is a client that can look items up (giphy.Client).
 type byID interface {
-	ByID(ctx context.Context, ids []string) ([]provider.Gif, error)
+	ByID(ctx context.Context, ids []string) (items []provider.Gif, unusable []string, err error)
 }
 
 // shortcut: 16 requests find one dead ID among 100 (GIPHY may refuse the whole batch for it); with
@@ -248,8 +248,9 @@ func (s *Service) Lookup(ctx context.Context, p provider.ID, ids []string) (Foun
 	for n := 0; len(queue) > 0 && n < maxLookupRequests; n++ {
 		batch := queue[0]
 		var items []provider.Gif
+		var unusable []string
 		err := s.Guard(p, func() (err error) {
-			items, err = pr.ByID(ctx, batch)
+			items, unusable, err = pr.ByID(ctx, batch)
 			return err
 		})
 		var pe *provider.Error
@@ -257,6 +258,7 @@ func (s *Service) Lookup(ctx context.Context, p provider.ID, ids []string) (Foun
 		case err == nil:
 			answered = true
 			found.Items = append(found.Items, items...)
+			found.Unchecked = append(found.Unchecked, unusable...)
 		case ctx.Err() != nil:
 			return found, ctx.Err() // an empty answer would read as "all removed"
 		case p == provider.GIPHY && errors.As(err, &pe) && (pe.Status == 400 || pe.Status == 404):
@@ -267,7 +269,7 @@ func (s *Service) Lookup(ctx context.Context, p provider.ID, ids []string) (Foun
 		case !answered:
 			return found, err
 		default:
-			found.Unchecked = slices.Concat(queue...)
+			found.Unchecked = append(found.Unchecked, slices.Concat(queue...)...)
 			return found, nil
 		}
 		queue = queue[1:]

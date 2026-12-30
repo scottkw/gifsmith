@@ -163,18 +163,21 @@ func clipRendition(assets map[string]rendition) rendition {
 	return rendition{}
 }
 
-// gif maps one item of an answer; false when it cannot be decoded or lacks its preview or file URL.
+// gif maps one item of an answer; false when it cannot be decoded or lacks its preview or file URL,
+// and then only the ID is filled, when the item has one.
 func (c *Client) gif(raw json.RawMessage) (provider.Gif, bool) {
 	var d item
-	if json.Unmarshal(raw, &d) != nil {
-		return provider.Gif{}, false
+	err := json.Unmarshal(raw, &d) // a field of the wrong type still leaves the others decoded
+	bad := provider.Gif{ID: provider.ClampID(d.ID)}
+	if err != nil {
+		return bad, false
 	}
 	dl := d.Images.Original
 	if c.Clips {
 		dl = clipRendition(d.Video.Assets)
 	}
 	if d.Images.FixedWidth.URL == "" || dl.URL == "" {
-		return provider.Gif{}, false
+		return bad, false
 	}
 	title := d.Title
 	if title == "" {
@@ -193,12 +196,13 @@ func (c *Client) gif(raw json.RawMessage) (provider.Gif, bool) {
 }
 
 // ByID looks up GIFs (GET /v1/gifs?ids=) or, with Clips set, Clips (GET /v1/content?ids=). The answer
-// holds what GIPHY returned complete, in GIPHY's order: match by ID, never by place. No rating is sent:
-// it would hide GIFs saved under another one.
-func (c *Client) ByID(ctx context.Context, ids []string) ([]provider.Gif, error) {
+// holds what GIPHY returned complete, in GIPHY's order: match by ID, never by place. unusable are the IDs
+// GIPHY returned incomplete: they are not removed. No rating is sent: it would hide GIFs saved under
+// another one.
+func (c *Client) ByID(ctx context.Context, ids []string) (items []provider.Gif, unusable []string, err error) {
 	key, ok := c.Key()
 	if !ok || key == "" {
-		return nil, &provider.Error{Kind: provider.KeyMissing, Provider: c.id()}
+		return nil, nil, &provider.Error{Kind: provider.KeyMissing, Provider: c.id()}
 	}
 	path := "/v1/gifs"
 	if c.Clips {
@@ -208,20 +212,22 @@ func (c *Client) ByID(ctx context.Context, ids []string) ([]provider.Gif, error)
 	var r response
 	status, err := httpx.GetJSON(ctx, c.HTTP, c.id(), c.BaseURL+path+"?"+v.Encode(), &r)
 	if err != nil {
-		return nil, httpx.Remap(err, 401, 403)
+		return nil, nil, httpx.Remap(err, 401, 403)
 	}
 	// An empty response_id is GIPHY's "treat this as an error": read as an answer, it would show every
 	// GIF asked for as removed.
 	if r.Data == nil || r.Meta.ResponseID == "" {
-		return nil, c.bad(status)
+		return nil, nil, c.bad(status)
 	}
-	items := make([]provider.Gif, 0, len(r.Data))
+	items = make([]provider.Gif, 0, len(r.Data))
 	for _, raw := range r.Data {
 		if g, ok := c.gif(raw); ok {
 			items = append(items, g)
+		} else if g.ID != "" {
+			unusable = append(unusable, g.ID)
 		}
 	}
-	return items, nil
+	return items, unusable, nil
 }
 
 // get pages with an opaque cursor that is the decimal offset.

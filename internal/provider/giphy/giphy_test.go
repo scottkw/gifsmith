@@ -675,7 +675,7 @@ func TestByIDRequest(t *testing.T) {
 		path  string
 	}{{false, "/v1/gifs"}, {true, "/v1/content"}} {
 		c.Clips = tc.clips
-		got, err := c.ByID(context.Background(), []string{"a", "b", "c"})
+		got, _, err := c.ByID(context.Background(), []string{"a", "b", "c"})
 		if err != nil || len(got) != 0 {
 			t.Fatalf("%s: %+v, %v", tc.path, got, err)
 		}
@@ -690,7 +690,7 @@ func TestByIDRequest(t *testing.T) {
 	}
 	c.Key = func() (string, bool) { return "", false }
 	before := hits.Load()
-	_, err := c.ByID(context.Background(), []string{"a"})
+	_, _, err := c.ByID(context.Background(), []string{"a"})
 	var pe *provider.Error
 	if !errors.As(err, &pe) || pe.Kind != provider.KeyMissing || hits.Load() != before {
 		t.Errorf("without a key: %v, %d requests; want key_missing, none", err, hits.Load()-before)
@@ -724,7 +724,7 @@ func TestByIDMatchesSearch(t *testing.T) {
 				t.Fatal(err)
 			}
 			searched := byID(t, p.Items)
-			got, err := c.ByID(context.Background(), []string{tc.prefix + "2", "gone-1", "null-1", tc.prefix + "5", tc.prefix + "7", tc.prefix + "1"})
+			got, _, err := c.ByID(context.Background(), []string{tc.prefix + "2", "gone-1", "null-1", tc.prefix + "5", tc.prefix + "7", tc.prefix + "1"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -759,7 +759,7 @@ func TestByIDSkipsIncompleteItems(t *testing.T) {
 		good("b"),
 	}, ",") + `],"meta":{"status":200,"response_id":"r"}}`
 	c, _, _ := stubClient(t, 200, nil, body)
-	got, err := c.ByID(context.Background(), []string{"a", "nofile", "nopreview", "oddshape", "b"})
+	got, _, err := c.ByID(context.Background(), []string{"a", "nofile", "nopreview", "oddshape", "b"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -781,7 +781,7 @@ func TestByIDBrokenAnswer(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, _, _ := stubClient(t, 200, nil, body)
-			got, err := c.ByID(context.Background(), []string{"a"})
+			got, _, err := c.ByID(context.Background(), []string{"a"})
 			wantKind(t, provider.Page{Items: got}, err, provider.HTTP, 200, 0)
 		})
 	}
@@ -801,12 +801,12 @@ func TestByIDStatuses(t *testing.T) {
 		{500, provider.HTTP, 500},
 	} {
 		c, _, _ := stubClient(t, tc.status, nil, `{"data":[],"meta":{}}`)
-		got, err := c.ByID(context.Background(), []string{"a"})
+		got, _, err := c.ByID(context.Background(), []string{"a"})
 		wantKind(t, provider.Page{Items: got}, err, tc.kind, tc.want, 0)
 	}
 	srv := httptest.NewServer(fakeapi.Handler(fakeapi.Options{SlowDelay: 500 * time.Millisecond}))
 	t.Cleanup(srv.Close)
 	slow := &Client{BaseURL: srv.URL + "/giphy", Key: fixedKey("uat-key-123"), HTTP: &http.Client{Timeout: 50 * time.Millisecond}}
-	got, err := slow.ByID(context.Background(), []string{"slow-1"})
+	got, _, err := slow.ByID(context.Background(), []string{"slow-1"})
 	wantKind(t, provider.Page{Items: got}, err, provider.Timeout, 0, 0)
 }

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -118,6 +119,29 @@ func TestDetailsMissingIDs(t *testing.T) {
 	got, err = f.gifs.Details(ctx, "giphy", []string{"notfound-1"})
 	if err != nil || len(got.Items)+len(got.Unchecked) != 0 {
 		t.Errorf("a 404 ID alone: %+v, %v", got, err)
+	}
+}
+
+// An item GIPHY returned that Gifsmith cannot use was not removed: it comes back unchecked.
+func TestDetailsUnusableItems(t *testing.T) {
+	const whole = `"images":{"fixed_width":{"url":"https://m/p.gif"},"original":{"url":"https://m/o.gif"}}`
+	const mp4 = `"video":{"assets":{"720p":{"url":"https://m/v.mp4"}}}`
+	for p, items := range map[string]string{
+		"giphy": `{"id":"ok",` + whole + `},{"id":"nopreview","images":{"original":{"url":"https://m/o.gif"}}},` +
+			`{"id":"nofile","images":{"fixed_width":{"url":"https://m/p.gif"}}},{"id":"oddshape","images":[]}`,
+		"clips": `{"id":"ok",` + whole + `,` + mp4 + `},{"id":"nopreview",` + mp4 + `},` +
+			`{"id":"nofile",` + whole + `},{"id":"oddshape",` + whole + `,"video":[]}`,
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, `{"data":[`+items+`,null],"meta":{"status":200,"response_id":"r"}}`)
+		}))
+		t.Cleanup(srv.Close)
+		f := storedKey(t, srv.URL, "uat-key-123")
+		got, err := f.gifs.Details(context.Background(), p, []string{"ok", "nopreview", "nofile", "oddshape", "gone"})
+		slices.Sort(got.Unchecked)
+		if err != nil || len(foundByID(t, got)) != 1 || !slices.Equal(got.Unchecked, []string{"nofile", "nopreview", "oddshape"}) {
+			t.Errorf("%s: %+v, %v; want ok found, three unchecked, gone in neither", p, got, err)
+		}
 	}
 }
 
