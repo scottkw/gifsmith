@@ -9,7 +9,7 @@ it by hand. Pushes and pull requests to `main` run the test suite (`.github/work
 
 1. Bump the version everywhere (the release job refuses any mismatch):
    - `internal/services/updates.go`: `const Version`
-   - `build/darwin/Info.plist`: `CFBundleShortVersionString` and `CFBundleVersion`
+   - `build/darwin/Info.plist` and `build/darwin/Info.dev.plist`: `CFBundleShortVersionString` and `CFBundleVersion`
    - `build/darwin/Taskfile.yml`: `VERSION`
    - `scripts/verify-release.sh`: `VERSION`
    - `build/config.yml`: `info.version`
