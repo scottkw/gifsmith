@@ -306,6 +306,7 @@
   // a failed next page says so instead.
   const footerCenter = $derived(
     status ||
+      (drag?.held && drag.busy && 'Downloading…') || // again after a message that took its place
       unloaded?.sentence ||
       (!previewing
         ? items[selected]?.title || ''
@@ -447,6 +448,7 @@
     });
     Events.On('drag:started', () => {
       if (!drag) return;
+      if (menuOpen) closeMenu(); // it would come back without the keys after a cancel
       drag = { ...drag, out: true, busy: false };
       clearProgress();
     });
@@ -1230,6 +1232,7 @@
 
   // A left press on a tile may become a drag. Control-click is a right click; a placeholder has no file.
   function arm(e: MouseEvent) {
+    if (e.button !== 0 && e.buttons & 1) return; // a second button while the left one still holds
     letGo(); // the page may never have seen the last release: macOS had the mouse
     const tile = e.button === 0 && !e.ctrlKey && (e.target as Element).closest('.tile');
     const i = tile ? Number(tile.id.slice('tile-'.length)) : -1;

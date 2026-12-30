@@ -188,6 +188,24 @@ await up();
 await answer(d, "cancelled");
 await says("", "held: cancelled");
 
+// Another message takes the text's place for its time only; a second button is not a release.
+await base();
+d = await down(1);
+await busy(1, "held: before a favorite");
+await input.press("Meta+Shift+f");
+await page.waitForFunction(`!document.querySelector('footer .center').textContent.includes(${JSON.stringify(LOADING)})`, null, { timeout: 2000 }).catch(() => fail("held: ⌘⇧F said nothing"));
+await busy(1, "held: after a favorite");
+await page.mouse.down({ button: "right" });
+await page.mouse.up({ button: "right" });
+await page.keyboard.press("Escape");
+await forget();
+await input.press("Enter");
+await wait(200);
+eq(await calls(), [], "held: Enter after a right-click");
+await up();
+await answer(d, "cancelled");
+await says("", "held: cancelled after a right-click");
+
 // --- drag:started clears the progress; then no key changes anything ---
 await base();
 d = await down(1);
@@ -213,21 +231,18 @@ await answer(d, "cancelled");
 await wait(100);
 await nothing("out: cancelled says nothing");
 
-// A menu opened while the file loaded takes no key once the image is out.
+// A menu opened while the file loaded closes when the image is out, and no key reaches it.
 await base();
 d = await down(1);
 await input.press("Meta+k");
-const highlighted = () => page.evaluate("document.querySelector('[role=dialog] [role=option][aria-selected=true]')?.id");
-const first = await highlighted();
 await event("drag:started");
 await page.keyboard.press("ArrowDown");
 await page.keyboard.press("Enter");
-await page.keyboard.press("Escape");
-eq([await highlighted(), await calls()], [first, []], "out: the open menu");
+eq([(await view())[4], await calls()], [false, []], "out: the open menu");
 await up();
 await answer(d, "cancelled");
 await wait(100);
-await page.keyboard.press("Escape");
+eq((await view())[6], true, "out: focus after an open menu");
 
 // --- cancelled: the view from before, and keys work again ---
 await base();

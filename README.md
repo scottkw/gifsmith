@@ -65,7 +65,7 @@ Open **Settings…** from the menu bar icon, or press **⌘,** in the panel.
 - **Keys**: add, test, change or remove the GIPHY and Klipy keys.
 - **Hotkeys**: change the Open Gifsmith shortcut, and add shortcuts for Favorites and Recents.
 - **Search**: grid size, GIFs per page, GIPHY content rating and language, and Klipy country.
-- **Downloads**: the download folder, and whether downloaded files keep their original names.
+- **Downloads**: the download folder, and whether downloaded and dragged files keep their original names.
 - **About**: version, links and credits.
 
 ## Updating

@@ -284,7 +284,7 @@ Elements: E1 gesture · E2 progress and result text · E3 drag image · E4 panel
 2. No hover cursor or drag handle.
 3. Progress appears only after 300 ms, so quick downloads do not flash.
 4. An early release stops the drag from blocking other actions; a new press takes over a running download.
-5. After an early release, any key, selection change, new action or closing the panel makes the download silent; otherwise it ends in `Ready. Drag it again.`
+5. After an early release, typing, a selection change, a new action or closing the panel makes the download silent; otherwise it ends in `Ready. Drag it again.`
 6. Placeholders ignore a drag silently.
 7. Panel hidden before the drag image appears: no drag, panel stays hidden.
 8. Drag image: still first frame, 96px, centred; Clips show the file icon.
