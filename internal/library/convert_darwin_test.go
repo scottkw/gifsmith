@@ -5,12 +5,29 @@ package library
 
 import (
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"reflect"
 	"syscall"
 	"testing"
 )
+
+// ownProcess runs the calling test again in a child process and reports true in the parent, which
+// then returns: fileLimit holds for the whole process and would also stop go test's own log.
+func ownProcess(t *testing.T) bool {
+	t.Helper()
+	const mark = "LIBRARY_TEST_CHILD"
+	if os.Getenv(mark) != "" {
+		return false
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
+	cmd.Env = append(os.Environ(), mark+"=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("%v\n%s", err, out)
+	}
+	return true
+}
 
 // fileLimit stops every file of this process at n bytes until the returned func runs.
 func fileLimit(t *testing.T, n uint64) (restore func()) {
@@ -32,6 +49,9 @@ func fileLimit(t *testing.T, n uint64) (restore func()) {
 }
 
 func TestBackupFullDisk(t *testing.T) {
+	if ownProcess(t) {
+		return
+	}
 	s := newStore(t)
 	fav, rec := pair(t, s)
 	before := state(t, s.Dir)
@@ -45,6 +65,9 @@ func TestBackupFullDisk(t *testing.T) {
 }
 
 func TestConvertMainWriteFails(t *testing.T) {
+	if ownProcess(t) {
+		return
+	}
 	s := newStore(t)
 	fav, rec := pair(t, s)
 	put(t, s.Dir, "favorites.json.v1.bak", oldFile(t, fav))
