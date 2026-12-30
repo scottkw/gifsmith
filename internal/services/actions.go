@@ -39,9 +39,6 @@ type Result struct {
 	Message            string `json:"message"`
 }
 
-// KlipyFileActionsCleared turns Klipy file actions on in the panel.
-const KlipyFileActionsCleared = true
-
 type ActionService struct {
 	Platform platform.Platform
 	Staging  *staging.Store

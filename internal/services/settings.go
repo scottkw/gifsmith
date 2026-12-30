@@ -43,7 +43,6 @@ type SettingsService struct {
 	// The only source of a download folder: no bound method takes a path from the webview.
 	PickFolder       func(start string) (string, error)
 	DefaultDownloads string // ~/Downloads (bin/uat-downloads in the UAT build)
-	KlipyFileActions bool   // main sets it from KlipyFileActionsCleared; never a pref
 
 	mu     sync.Mutex // serializes SaveKey, TestKey and RemoveKey end to end: the Keychain ends in the last call's state
 	hkMu   sync.Mutex // serializes SetHotkey: the Store ends with what is registered
@@ -262,13 +261,12 @@ type Snapshot struct {
 	DownloadDirDefault bool   `json:"downloadDirDefault"`
 	DownloadDirMissing bool   `json:"downloadDirMissing"`
 	HideFilenames      bool   `json:"hideFilenames"`
-	PrimaryAction      string `json:"primaryAction"`    // resolved: never ""
-	SecondaryAction    string `json:"secondaryAction"`  // resolved: never ""
-	GridSearch         string `json:"gridSearch"`       // resolved: never ""
-	GridTrending       string `json:"gridTrending"`     // resolved: never ""
-	KlipyFileActions   bool   `json:"klipyFileActions"` // read-only: KlipyFileActionsCleared
-	UpdateCheck        bool   `json:"updateCheck"`      // automatic update checks on (= !UpdateCheckOff)
-	Version            string `json:"version"`          // services.Version, shown in About
+	PrimaryAction      string `json:"primaryAction"`   // resolved: never ""
+	SecondaryAction    string `json:"secondaryAction"` // resolved: never ""
+	GridSearch         string `json:"gridSearch"`      // resolved: never ""
+	GridTrending       string `json:"gridTrending"`    // resolved: never ""
+	UpdateCheck        bool   `json:"updateCheck"`     // automatic update checks on (= !UpdateCheckOff)
+	Version            string `json:"version"`         // services.Version, shown in About
 	// settings.json exists but could not be read: running on defaults, no change is saved (General
 	// offers ResetSettings).
 	SettingsUnreadable bool `json:"settingsUnreadable"`
@@ -364,7 +362,7 @@ func (s *SettingsService) snapshotOf(p settings.Prefs) Snapshot {
 		DownloadDir: dir, DownloadDirName: filepath.Base(dir), DownloadDirDefault: p.DownloadDir == "",
 		DownloadDirMissing: statErr != nil || !fi.IsDir(), HideFilenames: p.HideFilenames,
 		PrimaryAction: cmp.Or(p.PrimaryAction, settings.DefaultPrimary), SecondaryAction: cmp.Or(p.SecondaryAction, settings.DefaultSecondary),
-		GridSearch: cmp.Or(p.GridSearch, "medium"), GridTrending: cmp.Or(p.GridTrending, "medium"), KlipyFileActions: s.KlipyFileActions,
+		GridSearch: cmp.Or(p.GridSearch, "medium"), GridTrending: cmp.Or(p.GridTrending, "medium"),
 		UpdateCheck: !p.UpdateCheckOff, Version: Version, SettingsUnreadable: s.Store.Unreadable()}
 }
 
