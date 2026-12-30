@@ -52,7 +52,7 @@
   import { flatItems, moveSectioned, sections } from './lib/library';
   import { placeInDetails, placeMenu } from './lib/popover';
   import { actionFor, colsFor, shortLabel, skeletonCount, tileHeight } from './lib/prefs';
-  import { CHIP_MAX, SAVE_IDLE_MS, chipsVisible, shouldSave } from './lib/searches';
+  import { SAVE_IDLE_MS, chipsVisible, shouldSave, suggestions } from './lib/searches';
   import { applyTheme } from './lib/theme';
   import { CLIPS_ACCESS_MAILTO, LIBRARY_TABS, SLOTS, libraryTab, slotById, type LibraryId, type SlotId } from './lib/providers';
   import ActionMenu from './components/ActionMenu.svelte';
@@ -201,15 +201,15 @@
       statuses !== null &&
       (!statuses[active]?.configured || cur.err?.kind === 'key_rejected' || cur.err?.kind === 'key_missing'),
   );
-  // Recent-search chips (D-12): provider tab, empty box, no setup or Clips card. chip = keyboard selection.
+  // Recent-search chips (D-12, SRCH-10): provider tab, no setup or Clips card, the past searches
+  // matching the box. chip = keyboard selection.
   const chips = $derived(
     chipsVisible({
       tab: libTab ?? 'provider',
-      query,
       card: card || (active === 'clips' && !clipsEnabled),
       searches: library?.searches[active],
     })
-      ? library!.searches[active].slice(0, CHIP_MAX)
+      ? suggestions(query, library!.searches[active])
       : [],
   );
   let chip = $state(-1);
@@ -289,7 +289,7 @@
     Events.On('panel:show', () => {
       clearTimeout(hideTimer); // a copy just before this show must not hide the panel again (02 IN-07)
       menuOpen = detailsOpen = false; // never reopen on their own
-      chip = -1;
+      endChip();
       now = Date.now();
       // A toast with an action (the download toast) outlives a hide inside its 5 s: a TCC prompt can hide the panel.
       if (!keepStatus && !toastAction) setStatus('');
@@ -355,7 +355,9 @@
   // selection clamps, which lands on the next item in flat order, else the previous one.
   function applyLibrary(snap: Library, want?: string) {
     const prev = want ?? (libTab && items[selected] ? keyOf(items[selected]) : '');
+    const held = chips[chip];
     library = snap;
+    if (chips[chip] !== held) endChip(); // the chosen search moved or went
     if (!libTab) return;
     const i = libItems.findIndex((g) => keyOf(g) === prev);
     selected = i >= 0 ? i : Math.min(Math.max(selected, 0), libItems.length - 1);
@@ -418,12 +420,25 @@
     return [...q].length >= 2 ? q : '';
   }
 
+  // Ends a chip selection: ↵ acts on a GIF again (with no grid, nothing is selected).
+  function endChip() {
+    if (chip < 0) return;
+    chip = -1;
+    if (gridShown) selected = 0;
+  }
+
+  // A click or right-click on a tile: the chip selection ends and that tile is selected.
+  function pick(i: number) {
+    chip = -1;
+    select(i);
+  }
+
   // No search while an IME composition is open; compositionend calls this again.
   function onInput(e?: Event) {
+    endChip(); // any edit, composition updates included
     if ((e as InputEvent | undefined)?.isComposing) return;
     clearTransient();
     clearTimeout(timer);
-    chip = -1;
     lastKeyAt = Date.now();
     savedKey = '';
     clearTimeout(saveTimer);
@@ -467,8 +482,7 @@
     } catch {
       return;
     }
-    const n = Math.min(library.searches[active]?.length ?? 0, CHIP_MAX);
-    chip = Math.min(chip, n - 1);
+    chip = Math.min(chip, chips.length - 1); // the chips that are shown, not every saved search
     if (chip < 0 && gridShown) selected = 0;
   }
 
@@ -573,6 +587,7 @@
     s.err = null;
     s.status = !page ? 'idle' : s.items.length ? 'ready' : 'empty';
     if (p === active) {
+      endChip();
       selected = s.items.length ? 0 : -1;
       menuOpen = detailsOpen = false; // its item is gone
     }
@@ -686,7 +701,11 @@
         // Show in Finder while the download toast is up; otherwise captured and ignored (never reloads).
         if (toastAction?.hint === '⌘R') runToastAction();
         return;
-      // 'tab': bound, no effect; slot1–slot4: onMainKeydown.
+      case 'tab':
+        // SRCH-11: runs the chosen chip, else the first. Never on a held key: each run is a request.
+        if (!e.repeat && !e.shiftKey && !detail && query.trim() && chips.length) runChip(chips[Math.max(chip, 0)]);
+        return;
+      // slot1–slot4: onMainKeydown.
     }
   }
 
@@ -763,7 +782,7 @@
   // P15: right-click on a tile selects it and opens the menu beside it (Details: in its Details spot).
   async function contextMenu(i: number) {
     if (menuOpen) closeMenu();
-    if (i >= 0) select(i);
+    if (i >= 0) pick(i);
     await tick();
     toggleMenu();
   }
@@ -1027,7 +1046,7 @@
       </div>
     {/if}
     {#if chips.length}
-      <RecentSearches searches={chips} selected={chip} onrun={runChip} />
+      <RecentSearches searches={chips} {query} selected={chip} onrun={runChip} />
     {/if}
     <div class="view">
       {#if libTab}
@@ -1139,7 +1158,7 @@
             paging={cur.paging}
             pagingNote={pageView?.note}
             pagingRetry={pageView?.state?.tryAgain ?? true}
-            onselect={select}
+            onselect={pick}
             onmenu={contextMenu}
             oncopy={(i) => {
               select(i);
