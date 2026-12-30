@@ -158,21 +158,21 @@ Plans:
 Plans:
 **Wave 1** *(needs neither Phase 6 nor 7)*
 
-- [ ] 08-01-PLAN.md — Past searches as chips while typing, Tab runs the first one
-- [ ] 08-02-PLAN.md — Recents submenu and menu bar text, from injected data
+- [x] 08-01-PLAN.md — Past searches as chips while typing, Tab runs the first one
+- [x] 08-02-PLAN.md — Recents submenu and menu bar text, from injected data
 
 **Wave 2** *(after 08-01; needs neither Phase 6 nor 7)*
 
-- [ ] 08-03-PLAN.md — ⌘Y preview: stepping, actions, position
+- [x] 08-03-PLAN.md — ⌘Y preview: stepping, actions, position
 
 **Wave 3** *(after 08-03; needs neither Phase 6 nor 7)*
 
-- [ ] 08-04-PLAN.md — Preview loading and failure, Clips video, Reduce Motion with Play
+- [x] 08-04-PLAN.md — Preview loading and failure, Clips video, Reduce Motion with Play
 
 **Wave 4** *(needs Phase 7 merged: 07-01 to 07-05)*
 
-- [ ] 08-05-PLAN.md — Real recents in the menu, copy with one click
-- [ ] 08-06-PLAN.md — Failed menu copy in the panel, preview of entries without details
+- [x] 08-05-PLAN.md — Real recents in the menu, copy with one click
+- [x] 08-06-PLAN.md — Failed menu copy in the panel, preview of entries without details
 
 **Wave 5** *(after 07-06; Phase 6 for the drag step)*
 
