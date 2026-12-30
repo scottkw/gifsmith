@@ -522,6 +522,16 @@ await input.press("Meta+z");
 await page.locator("#tile-1").waitFor({ timeout: 5000 });
 eq(await selectedName(), "GIF 1, GIPHY, Not available from GIPHY", "⌘Z reselects the restored placeholder");
 
+// An open menu closes when an answer takes its entry out of the list, so no row acts on another one.
+await fresh(["giphy-1", "giphy-2"], { hold: true });
+await pulses(2);
+await input.fill("moment 2");
+await input.press("Meta+k");
+await menu.waitFor({ timeout: 2000 });
+await release();
+await menu.waitFor({ state: "detached", timeout: 5000 }).catch(() => fail("the menu stayed for an entry that left"));
+eq(await selectedName(), "GIPHY moment 2, GIPHY", "selection after the menu closed");
+
 // The selected entry stays selected when others leave; a failed one stays; text carried to the other
 // tab asks for that tab's missing entries.
 await fresh(["giphy-1", "giphy-2", "giphy-3"], { hold: true }, ["giphy-4", "giphy-5"]);
@@ -582,6 +592,8 @@ const everyCopy = async () => {
   }
   return page.evaluate("window.uat.copied");
 };
+// A ↵ while a copy is still running is ignored.
+const copyDone = () => page.locator("footer .center.success").waitFor({ timeout: 8000 });
 const all = (query) => [COPY, PASTE, TEXT, TEXT, SQUARE, PASTE_SQUARE, PASTE_TEXT, PASTE_TEXT].map((id) => [id, query]);
 eq(await everyCopy(), all(""), "trending copies");
 await input.fill(" office ");
@@ -596,6 +608,7 @@ await page.evaluate("window.uat.copied.length = 0");
 await input.press("Enter");
 await page.waitForFunction("window.uat.copied.length === 1", null, { timeout: 5000 });
 eq(await page.evaluate("window.uat.copied"), [[COPY, "office"]], "copy of an old tile during a new search");
+await copyDone();
 await page.evaluate("window.uat.holdSearch = false; window.uat.held.splice(0).forEach((r) => r())");
 await input.fill("");
 for (const [open, name] of [
@@ -603,14 +616,32 @@ for (const [open, name] of [
   [recentsTab, "Recents"],
 ]) {
   await open();
-  await input.fill("moment"); // a library filter is not a search
+  await input.fill("moment"); // a library filter is not a search; typing also clears the last toast
   await page.locator("#tile-0 img").waitFor({ timeout: 8000 });
   await page.evaluate("window.uat.copied.length = 0");
   await input.press("Enter");
   await page.waitForFunction("window.uat.copied.length === 1", null, { timeout: 5000 });
   eq(await page.evaluate("window.uat.copied"), [[COPY, ""]], name + " copy");
+  await copyDone();
   await input.fill("");
 }
+
+console.log("part 13");
+// 13. Without a key each entry says so, at no request; saving one asks again without a new show.
+const service = (name, args) => page.evaluate(([s, n, a]) => import(s).then((m) => m.SettingsService[n](...a)), [SERVICES, name, args]);
+await fresh(["giphy-1", "giphy-2"]);
+await loaded(2);
+await service("RemoveKey", ["giphy"]);
+await finer();
+await load(() => page.reload({ waitUntil: "commit" }));
+await favorites();
+await page.locator("#tile-1 .held").waitFor({ timeout: 5000 });
+eq(await tileText(0), ["Add a GIPHY key"], "without a key");
+await says("Add your GIPHY key on the GIPHY tab (⌘1).", "without a key");
+await forgetAsked();
+await service("SaveKey", ["giphy", "uat-key-123"]);
+await loaded(2);
+eq(await asked(), [["giphy", ["giphy-1", "giphy-2"]]], "lookups after the key was saved");
 
 if (errors.length) fail("page errors: " + errors.join("; "));
 console.log("UAT OK");
