@@ -32,6 +32,7 @@
     setFavorite,
     setLastProvider,
     showDownload,
+    snapshot,
     trending,
     undoLibrary,
     type Gif,
@@ -117,6 +118,7 @@
   let params = untrack(() => paramsOf(initial));
   // The latest settings: ↵/⌘↵ choices and the Klipy gate (RELS-04).
   let prefs = $state(untrack(() => initial));
+  let settingsEvents = 0; // settings:changed count, so a slower snapshot read never overwrites a newer one
   function onSettings(s: SettingsSnapshot) {
     prefs = s;
     applyTheme(s.theme);
@@ -283,6 +285,9 @@
       keepStatus = false;
       needsAccessibility = false;
       refreshLibrary(); // a copy or paste while hidden may have changed Recents
+      // Registering the hotkey at launch emits no settings:changed, so the first snapshot can be too old.
+      const seen = settingsEvents;
+      snapshot().then((s) => seen === settingsEvents && onSettings(s), () => {});
       if (!libTab && states[active].stale) show(active);
       if (card) setup?.focus();
       else {
@@ -292,7 +297,10 @@
     });
     Events.On('panel:status', (e) => setStatus(String(e.data)));
     Events.On('providers:changed', refreshProviders);
-    Events.On('settings:changed', (e) => onSettings(e.data as SettingsSnapshot));
+    Events.On('settings:changed', (e) => {
+      settingsEvents++;
+      onSettings(e.data as SettingsSnapshot);
+    });
     // T12: once per version per launch; an action toast survives panel:show, so one set while the
     // panel is hidden is seen at the next open and clears on the next keystroke (D-29).
     Events.On('update:status', (e) => {
@@ -1061,7 +1069,7 @@
         <!-- waiting for Providers() -->
       {:else if card}
         {#key `${active}:${cardMessage}`}
-          <SetupCard bind:this={setup} {slot} initialMessage={cardMessage} onsaved={keySaved} ontryfiner={tryFiner} />
+          <SetupCard bind:this={setup} {slot} initialMessage={cardMessage} openHotkey={prefs.hotkeys.open} onsaved={keySaved} ontryfiner={tryFiner} />
         {/key}
       {:else if active === 'clips' && !giphyKey}
         <StateMessage
