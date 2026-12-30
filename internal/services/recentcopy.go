@@ -6,7 +6,6 @@ import (
 	"log"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"gifsmith/internal/library"
@@ -33,10 +32,6 @@ type RecentCopier struct {
 	Actions  *ActionService
 	Status   func(text string, clearAfter time.Duration) // the text beside the menu bar icon
 	Fail     func(RecentCopyError)
-
-	mu     sync.Mutex         // guards cancel: a click takes its number and replaces cancel in one step
-	cancel context.CancelFunc // ends the click before
-	one    sync.Mutex         // one menu copy at a time
 }
 
 // Copy puts the recent with this key ("provider:id") on the clipboard, unless a later click or a
@@ -44,65 +39,66 @@ type RecentCopier struct {
 func (c *RecentCopier) Copy(ctx context.Context, key string) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	c.mu.Lock()
-	n := c.Actions.latest.Add(1)
-	if c.cancel != nil {
-		c.cancel()
+	t := &c.Actions.turn
+	n := t.click(func() { cancel(); c.Status("", 0) }, func() { c.Status("Copying…", 0) })
+	// The lookup takes no turn, so neither the panel nor a newer click waits for it.
+	g, err := c.find(ctx, key)
+	// A failure needs the turn too: its panel must not open in the middle of a paste.
+	done := t.menuTurn(ctx, n)
+	if done == nil {
+		return // overtaken, and the text went then; or the app is quitting
 	}
-	c.cancel = cancel
-	c.mu.Unlock()
-
-	c.one.Lock()
-	defer c.one.Unlock()
-	if c.Actions.latest.Load() != n {
-		return
+	defer done()
+	if err == nil {
+		err = c.Actions.copyFile(ctx, g)
 	}
-	c.Status("Copying…", 0)
-	p, id, _ := strings.Cut(key, ":")
-	err := c.copy(ctx, key, n)
-	switch {
-	case c.Actions.latest.Load() != n: // overtaken: whatever happened here no longer matters
+	var failed *RecentCopyError
+	t.ifLatest(n, func() { // otherwise whatever happened here no longer matters
+		t.stop = nil // over: a later panel request leaves "Copied" alone
+		if err == nil {
+			c.Status("Copied", 1500*time.Millisecond)
+			return
+		}
 		c.Status("", 0)
-	case err == nil:
-		c.Status("Copied", 1500*time.Millisecond)
-	default:
-		c.Status("", 0)
-		e := RecentCopyError{Provider: provider.ID(p), ID: id, Kind: "invalid_item"}
+		p, id, _ := strings.Cut(key, ":")
+		failed = &RecentCopyError{Provider: provider.ID(p), ID: id, Kind: "invalid_item"}
 		var pe *provider.Error
 		var ae *ActionError
 		switch {
 		case errors.As(err, &pe):
-			e.Kind, e.Status, e.RetryAfterSec = string(pe.Kind), pe.Status, pe.RetryAfterSec
+			failed.Kind, failed.Status, failed.RetryAfterSec = string(pe.Kind), pe.Status, pe.RetryAfterSec
 		case errors.As(err, &ae):
-			e.Kind = ae.Kind
+			failed.Kind = ae.Kind
 		}
-		log.Printf("menu copy %s: %s", e.Provider, e.Kind) // never the title, search, ID or URL
-		c.Fail(e)
+	})
+	if failed != nil {
+		log.Printf("menu copy %s: %s", failed.Provider, failed.Kind) // never the title, search, ID or URL
+		c.Fail(*failed)
 	}
 }
 
-// copy finds the recent, looks it up if only its ID is kept, and copies it as request n.
-func (c *RecentCopier) copy(ctx context.Context, key string, n uint64) error {
+// find is the recent with this key, looked up if only its ID is kept.
+func (c *RecentCopier) find(ctx context.Context, key string) (provider.Gif, error) {
 	recents := c.Snapshot().Recents
 	i := slices.IndexFunc(recents, func(e library.Entry) bool { return recentKey(e.Gif) == key })
 	if i < 0 {
-		return actionErr("invalid_item")
+		return provider.Gif{}, actionErr("invalid_item")
 	}
 	g, query := recents[i].Gif, recents[i].Query
 	if g.Provider == provider.GIPHY || g.Provider == provider.Clips {
 		found, err := c.Details(ctx, string(g.Provider), []string{g.ID})
 		if err != nil {
-			return err
+			return g, err
 		}
 		j := slices.IndexFunc(found.Items, func(x provider.Gif) bool { return x.ID == g.ID })
 		if j < 0 {
 			if slices.Contains(found.Unchecked, g.ID) { // the request for it got no answer
-				return &provider.Error{Kind: provider.HTTP, Provider: g.Provider}
+				return g, &provider.Error{Kind: provider.HTTP, Provider: g.Provider}
 			}
-			return actionErr("not_returned")
+			return g, actionErr("not_returned")
 		}
 		g = found.Items[j]
 		g.Query = query // kept even if the entry left Recents during the lookup
 	}
-	return c.Actions.copyLatest(ctx, g, n)
+	return g, nil
 }

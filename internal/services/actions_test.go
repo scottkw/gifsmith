@@ -354,7 +354,7 @@ func TestRequestAccessibilityOpensSettings(t *testing.T) {
 func TestActionsRefuseWhileBusy(t *testing.T) {
 	f := &platform.Fake{Trusted: true, Frontmost: prevApp}
 	s, fx := newPasteService(t, f)
-	s.busy.Lock() // an action is in flight
+	free := occupy(s) // an action is in flight
 	if _, err := s.Copy(context.Background(), fx.gif); !errors.Is(err, ErrBusy) {
 		t.Errorf("Copy err = %v, want ErrBusy", err)
 	}
@@ -370,7 +370,7 @@ func TestActionsRefuseWhileBusy(t *testing.T) {
 	if len(f.Calls) != 0 || fx.hits.Load() != 0 {
 		t.Errorf("calls = %q, downloads = %d, want none while busy", f.Calls, fx.hits.Load())
 	}
-	s.busy.Unlock()
+	free()
 	if _, err := s.Paste(context.Background(), fx.gif); err != nil {
 		t.Errorf("Paste after release: %v", err)
 	}
@@ -611,8 +611,7 @@ func TestOpenSource(t *testing.T) {
 func TestTextActionsRefuseWhileBusy(t *testing.T) {
 	f := &platform.Fake{Trusted: true}
 	s := vendorService(f)
-	s.busy.Lock()
-	defer s.busy.Unlock()
+	defer occupy(s)()
 	if _, err := s.PasteText(context.Background(), giphyGif, "link"); !errors.Is(err, ErrBusy) {
 		t.Errorf("PasteText err = %v", err)
 	}
@@ -695,8 +694,7 @@ func TestServiceShutdownClears(t *testing.T) {
 	if _, err := s.Copy(context.Background(), fx.gif); err != nil {
 		t.Fatal(err)
 	}
-	s.busy.Lock() // an action still running must not block quitting
-	defer s.busy.Unlock()
+	defer occupy(s)() // an action still running must not block quitting
 	if err := s.ServiceShutdown(); err != nil {
 		t.Fatal(err)
 	}
@@ -827,8 +825,7 @@ func TestDownloadErrorKinds(t *testing.T) {
 func TestDownloadRefusesWhileBusy(t *testing.T) {
 	f := &platform.Fake{}
 	s, fx, dl := downloadService(t, f)
-	s.busy.Lock()
-	defer s.busy.Unlock()
+	defer occupy(s)()
 	if _, err := s.Download(context.Background(), fx.gif); !errors.Is(err, ErrBusy) {
 		t.Errorf("Download err = %v, want ErrBusy", err)
 	}
@@ -890,8 +887,7 @@ func TestShowDownloadRefusesWhileBusy(t *testing.T) {
 	if _, err := s.Download(context.Background(), fx.gif); err != nil {
 		t.Fatal(err)
 	}
-	s.busy.Lock()
-	defer s.busy.Unlock()
+	defer occupy(s)()
 	if err := s.ShowDownload(context.Background()); !errors.Is(err, ErrBusy) {
 		t.Errorf("err = %v, want ErrBusy", err)
 	}
@@ -1241,11 +1237,11 @@ func TestRecentsNotRecorded(t *testing.T) {
 	if _, err := ds.Copy(ctx, broken); err == nil {
 		t.Fatal("copy of broken media succeeded")
 	}
-	ds.busy.Lock()
+	free := occupy(ds)
 	if _, err := ds.Copy(ctx, fx.gif); !errors.Is(err, ErrBusy) {
 		t.Fatalf("busy copy: %v", err)
 	}
-	ds.busy.Unlock()
+	free()
 	if len(rec.keys) != 0 {
 		t.Errorf("touches %q, want none", rec.keys)
 	}

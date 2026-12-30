@@ -16,8 +16,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"gifsmith/internal/imaging"
@@ -48,13 +46,8 @@ type ActionService struct {
 	HideFilenames func() bool
 	// Recents records every successful copy or paste (D-07); nil records nothing.
 	Recents      interface{ Touch(provider.Gif) error }
-	busy         sync.Mutex // one action at a time: no racing pasteboard writes, no double ⌘V
-	lastDownload string     // the file Show in Finder reveals; guarded by busy
-	// latest numbers the clipboard requests: each of the six copy and paste methods takes a number once
-	// it has busy, and each menu bar click takes one (RecentCopier). A menu copy whose number is no
-	// longer the latest writes nothing. Requests are counted, not finished writes: the order in which
-	// the user asked decides, not the order in which downloads end.
-	latest atomic.Uint64
+	turn         turn   // one action at a time: no racing pasteboard writes, no double ⌘V
+	lastDownload string // the file Show in Finder reveals; guarded by the panel's turn
 }
 
 // stage downloads g and puts its file URL on the pasteboard. Older
@@ -93,11 +86,11 @@ func stageErr(err error) error {
 // Copy puts the selected GIF (a Clip's MP4) on the clipboard as a file. The panel stays open:
 // the frontend shows the confirmation, then hides it.
 func (a *ActionService) Copy(ctx context.Context, g provider.Gif) (Result, error) {
-	if !a.busy.TryLock() {
-		return Result{}, ErrBusy
+	done, err := a.turn.write(ctx)
+	if err != nil {
+		return Result{}, err
 	}
-	defer a.busy.Unlock()
-	a.latest.Add(1)
+	defer done()
 	if err := a.copyFile(ctx, g); err != nil {
 		return Result{}, err
 	}
@@ -107,7 +100,7 @@ func (a *ActionService) Copy(ctx context.Context, g provider.Gif) (Result, error
 	return Result{Copied: true, Message: "Copied — press ⌘V to paste"}, nil
 }
 
-// copyFile is what Copy does once it has busy, which the caller holds: stage and record.
+// copyFile is what Copy and the menu bar copy do once they have their turn: stage and record.
 func (a *ActionService) copyFile(ctx context.Context, g provider.Gif) error {
 	if err := a.stage(ctx, g); err != nil {
 		return err
@@ -117,31 +110,14 @@ func (a *ActionService) copyFile(ctx context.Context, g provider.Gif) error {
 	return nil
 }
 
-// errOvertaken: a later copy or paste was asked for, so this one writes nothing.
-var errOvertaken = errors.New("overtaken by a later request")
-
-// copyLatest is Copy for the request numbered n, taken when it was asked for (a menu bar click,
-// before its lookup). The number is compared with busy held, so no panel action can start between
-// the comparison and the write. Unexported: ActionService is bound to the webview.
-func (a *ActionService) copyLatest(ctx context.Context, g provider.Gif, n uint64) error {
-	if !a.busy.TryLock() {
-		return ErrBusy
-	}
-	defer a.busy.Unlock()
-	if a.latest.Load() != n {
-		return errOvertaken
-	}
-	return a.copyFile(ctx, g)
-}
-
 // Paste copies the GIF, hides the panel and posts one ⌘V to the previous app.
 // Without Accessibility it only copies and keeps the panel open with instructions.
 func (a *ActionService) Paste(ctx context.Context, g provider.Gif) (Result, error) {
-	if !a.busy.TryLock() {
-		return Result{}, ErrBusy
+	done, err := a.turn.write(ctx)
+	if err != nil {
+		return Result{}, err
 	}
-	defer a.busy.Unlock()
-	a.latest.Add(1)
+	defer done()
 	msg := "Pasted GIF"
 	if g.IsClip {
 		msg = "Pasted MP4"
@@ -152,7 +128,7 @@ func (a *ActionService) Paste(ctx context.Context, g provider.Gif) (Result, erro
 }
 
 // paste runs put (which fills the clipboard), then hides the panel and posts one ⌘V to the
-// previous app; okMsg is the result message when it did. The caller holds busy.
+// previous app; okMsg is the result message when it did. The caller has the panel's turn.
 func (a *ActionService) paste(put func() error, okMsg string) (Result, error) {
 	if err := put(); err != nil {
 		return Result{}, err
@@ -195,6 +171,9 @@ func (a *ActionService) paste(put func() error, okMsg string) (Result, error) {
 		return Result{Copied: true, Message: "Copied — automatic paste failed, press ⌘V"}, nil
 	}
 	log.Printf("paste: posted ⌘V (previous app %q)", prev.Name)
+	if a.turn.clicked() { // a menu copy waits for this turn: let the app read the clipboard first
+		sleep(PasteDelay)
+	}
 	return Result{Copied: true, Pasted: true, Message: okMsg}, nil
 }
 
@@ -206,11 +185,11 @@ var (
 // CopyText puts text Go builds from g on the clipboard as a plain string. kind: link | markdown | page.
 // The webview never composes the text: it only names the kind.
 func (a *ActionService) CopyText(ctx context.Context, g provider.Gif, kind string) (Result, error) {
-	if !a.busy.TryLock() {
-		return Result{}, ErrBusy
+	done, err := a.turn.write(ctx)
+	if err != nil {
+		return Result{}, err
 	}
-	defer a.busy.Unlock()
-	a.latest.Add(1)
+	defer done()
 	if err := a.putText(g, kind); err != nil {
 		return Result{}, err
 	}
@@ -222,11 +201,11 @@ func (a *ActionService) CopyText(ctx context.Context, g provider.Gif, kind strin
 
 // PasteText copies text like CopyText, then pastes it like Paste. kind: link | markdown.
 func (a *ActionService) PasteText(ctx context.Context, g provider.Gif, kind string) (Result, error) {
-	if !a.busy.TryLock() {
-		return Result{}, ErrBusy
+	done, err := a.turn.write(ctx)
+	if err != nil {
+		return Result{}, err
 	}
-	defer a.busy.Unlock()
-	a.latest.Add(1)
+	defer done()
 	msg, ok := pastedText[kind]
 	if !ok {
 		return Result{}, actionErr("not_allowed")
@@ -331,10 +310,11 @@ func pageFor(g provider.Gif) (string, error) {
 
 // OpenPage opens the item's GIPHY page in the default browser (platform.Fake in the UAT build).
 func (a *ActionService) OpenPage(ctx context.Context, g provider.Gif) error {
-	if !a.busy.TryLock() {
-		return ErrBusy
+	done, err := a.turn.use(ctx)
+	if err != nil {
+		return err
 	}
-	defer a.busy.Unlock()
+	defer done()
 	page, err := pageFor(g)
 	if err != nil {
 		return err
@@ -344,10 +324,11 @@ func (a *ActionService) OpenPage(ctx context.Context, g provider.Gif) error {
 
 // OpenSource opens the item's third-party source page; https only, it can point anywhere.
 func (a *ActionService) OpenSource(ctx context.Context, g provider.Gif) error {
-	if !a.busy.TryLock() {
-		return ErrBusy
+	done, err := a.turn.use(ctx)
+	if err != nil {
+		return err
 	}
-	defer a.busy.Unlock()
+	defer done()
 	u, err := url.Parse(g.SourceURL)
 	if err != nil || u.Scheme != "https" || u.Host == "" {
 		return actionErr("no_page")
@@ -367,10 +348,11 @@ func (a *ActionService) open(g provider.Gif, kind, u string) error {
 // RequestAccessibility raises the macOS prompt and, if still untrusted, opens the settings pane.
 // Only an explicit button click calls this.
 func (a *ActionService) RequestAccessibility(ctx context.Context) (bool, error) {
-	if !a.busy.TryLock() {
-		return false, ErrBusy
+	done, err := a.turn.use(ctx)
+	if err != nil {
+		return false, err
 	}
-	defer a.busy.Unlock()
+	defer done()
 	if a.Platform.AccessibilityTrusted(true) {
 		log.Printf("request accessibility: already trusted")
 		return true, nil
@@ -381,7 +363,7 @@ func (a *ActionService) RequestAccessibility(ctx context.Context) (bool, error) 
 
 // ServiceShutdown is the Wails service hook run on Quit, ⌘Q and SIGINT/SIGTERM: staging holds only
 // the clipboard's file, and it does not outlive the app (D-17). It runs on the main thread inside
-// Wails cleanup, so no busy lock and no onMain: an action still running must not block quitting.
+// Wails cleanup, so no turn and no onMain: an action still running must not block quitting.
 func (a *ActionService) ServiceShutdown() error {
 	return a.Staging.Clear()
 }
@@ -395,10 +377,11 @@ type DownloadResult struct {
 // Download saves the selected GIF (a Clip's MP4) into the download folder; the panel stays open.
 // It never goes through staging, the pasteboard or Recents (D-17, D-07).
 func (a *ActionService) Download(ctx context.Context, g provider.Gif) (DownloadResult, error) {
-	if !a.busy.TryLock() {
-		return DownloadResult{}, ErrBusy
+	done, err := a.turn.use(ctx)
+	if err != nil {
+		return DownloadResult{}, err
 	}
-	defer a.busy.Unlock()
+	defer done()
 	dir := ""
 	if a.DownloadsDir != nil {
 		dir = a.DownloadsDir()
@@ -419,10 +402,11 @@ func (a *ActionService) Download(ctx context.Context, g provider.Gif) (DownloadR
 // ShowDownload reveals the last downloaded file in Finder (platform.Fake in the UAT build).
 // It takes no path from JS: only a file Download saved itself can be shown.
 func (a *ActionService) ShowDownload(ctx context.Context) error {
-	if !a.busy.TryLock() {
-		return ErrBusy
+	done, err := a.turn.use(ctx)
+	if err != nil {
+		return err
 	}
-	defer a.busy.Unlock()
+	defer done()
 	if a.lastDownload == "" {
 		return actionErr("nothing_to_show")
 	}
@@ -447,11 +431,11 @@ const (
 // CopySquare puts a center-cropped square copy of the GIF on the clipboard as a file (D-16).
 // The panel stays open: the frontend shows the confirmation, then hides it.
 func (a *ActionService) CopySquare(ctx context.Context, g provider.Gif) (Result, error) {
-	if !a.busy.TryLock() {
-		return Result{}, ErrBusy
+	done, err := a.turn.write(ctx)
+	if err != nil {
+		return Result{}, err
 	}
-	defer a.busy.Unlock()
-	a.latest.Add(1)
+	defer done()
 	if err := a.stageSquare(ctx, g); err != nil {
 		return Result{}, err
 	}
@@ -622,11 +606,11 @@ func framePixels(r io.Reader) (int64, error) {
 
 // PasteSquare copies the square GIF like CopySquare, then pastes it like Paste.
 func (a *ActionService) PasteSquare(ctx context.Context, g provider.Gif) (Result, error) {
-	if !a.busy.TryLock() {
-		return Result{}, ErrBusy
+	done, err := a.turn.write(ctx)
+	if err != nil {
+		return Result{}, err
 	}
-	defer a.busy.Unlock()
-	a.latest.Add(1)
+	defer done()
 	r, err := a.paste(func() error { return a.stageSquare(ctx, g) }, "Pasted square GIF")
 	a.recentIf(r, g, "paste square")
 	return r, err

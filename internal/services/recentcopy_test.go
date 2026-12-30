@@ -51,7 +51,7 @@ func await(t *testing.T, ch <-chan struct{}, what string) {
 	t.Helper()
 	select {
 	case <-ch:
-	case <-time.After(5 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatalf("timed out waiting for %s", what)
 	}
 }
@@ -83,6 +83,8 @@ type menuRig struct {
 	fails  []RecentCopyError
 	asked  [][]string // the ids of each lookup
 	lookup func(context.Context, string, []string) (search.Found, error)
+	app    context.Context // main.go gives every click app.Context()
+	quit   context.CancelFunc
 }
 
 // newMenuRig wires a RecentCopier as main.go does, over a real library and the fixture server. The
@@ -90,6 +92,8 @@ type menuRig struct {
 func newMenuRig(t *testing.T) *menuRig {
 	t.Helper()
 	r := &menuRig{t: t, f: &platform.Fake{Trusted: true, Frontmost: prevApp}}
+	r.app, r.quit = context.WithCancel(context.Background())
+	t.Cleanup(r.quit)
 	h := fakeapi.Handler(fakeapi.Options{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		if g, ok := r.holds.LoadAndDelete(path.Base(q.URL.Path)); ok {
@@ -195,7 +199,7 @@ func (r *menuRig) click(key string) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		r.c.Copy(context.Background(), key)
+		r.c.Copy(r.app, key)
 	}()
 	return done
 }
@@ -203,11 +207,33 @@ func (r *menuRig) click(key string) <-chan struct{} {
 // counted waits until n requests have taken a number.
 func (r *menuRig) counted(n uint64) {
 	r.t.Helper()
-	for end := time.Now().Add(5 * time.Second); r.s.latest.Load() < n; time.Sleep(time.Millisecond) {
+	until(r.t, func() bool { return requests(r.s) >= n }, fmt.Sprintf("%d requests", n))
+}
+
+// waiting waits until somebody is waiting for a turn.
+func (r *menuRig) waiting() {
+	r.t.Helper()
+	until(r.t, func() bool { return someoneWaits(r.s) }, "somebody to wait for a turn")
+}
+
+// until polls for a state another goroutine is on its way to; it proves nothing about order by time.
+func until(t *testing.T, done func() bool, what string) {
+	t.Helper()
+	for end := time.Now().Add(10 * time.Second); !done(); time.Sleep(time.Millisecond) {
 		if time.Now().After(end) {
-			r.t.Fatalf("%d requests counted, want %d", r.s.latest.Load(), n)
+			t.Fatalf("timed out waiting for %s", what)
 		}
 	}
+}
+
+func result[T any](t *testing.T, ch <-chan T, what string) (v T) {
+	t.Helper()
+	select {
+	case v = <-ch:
+	case <-time.After(10 * time.Second):
+		t.Fatalf("timed out waiting for %s", what)
+	}
+	return v
 }
 
 // writes is every clipboard write in order: a staged file's name, or a copied text.
@@ -467,23 +493,205 @@ func TestRecentCopyEveryOrder(t *testing.T) {
 	}
 }
 
-// A menu copy that is already downloading cannot be overtaken: the panel is refused, as during any
-// other copy.
-func TestRecentCopyPanelRefusedWhileMenuDownloads(t *testing.T) {
+// CR-01: the last thing asked for is on the clipboard, also when a menu copy is still downloading:
+// a panel copy or paste stops it instead of being refused.
+func TestRecentCopyPanelOvertakesTheDownload(t *testing.T) {
+	want := map[string]string{"copy": "panel-pick.gif", "paste": "panel-pick.gif", "copy link": "", "paste link": "",
+		"copy square": "panel-pick-square.gif", "paste square": "panel-pick-square.gif"}
+	for name, file := range want {
+		t.Run(name, func(t *testing.T) {
+			r := newMenuRig(t)
+			download := r.hold("klipy-1")
+			done := r.click("klipy:klipy-1")
+			await(t, download.reached, "the download")
+			act := panelActions(r)[name]
+			panel := make(chan error, 1)
+			go func() { panel <- act() }()
+			if err := result(t, panel, "the panel"); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			await(t, done, "the click") // its download was cancelled: nothing released it
+			if file == "" {
+				file = r.media + "wide-1.gif"
+			}
+			if got := r.writes(); !slices.Equal(got, []string{file}) {
+				t.Errorf("clipboard writes = %q, want the panel's %q only", got, file)
+			}
+			r.shows([]string{copying, cleared})
+		})
+	}
+}
+
+// A menu copy that is past its download cannot be stopped: the panel waits for it and writes after it,
+// so it never writes between the panel's write and its ⌘V. A second panel action is refused meanwhile.
+func TestRecentCopyPanelWaitsForTheMenuWrite(t *testing.T) {
 	r := newMenuRig(t)
-	download := r.hold("klipy-1")
+	write := newGate(t)
+	var once sync.Once
+	r.plat.beforeCopy = func() {
+		once.Do(func() {
+			write.reached <- struct{}{}
+			<-write.open
+		})
+	}
 	done := r.click("klipy:klipy-1")
-	await(t, download.reached, "the download")
-	for name, act := range panelActions(r) {
-		if err := act(); !errors.Is(err, ErrBusy) {
-			t.Errorf("%s: err = %v, want busy", name, err)
+	await(t, write.reached, "the menu's write")
+	panel := make(chan error, 1)
+	go func() {
+		_, err := r.s.Paste(context.Background(), r.item(provider.FinerGifs, "paste-1", "Paste pick"))
+		panel <- err
+	}()
+	r.waiting()
+	if _, err := r.s.Copy(context.Background(), r.item(provider.FinerGifs, "copy-1", "Copy pick")); !errors.Is(err, ErrBusy) {
+		t.Errorf("a second panel action: err = %v, want busy", err)
+	}
+	r.shows([]string{copying, cleared}) // Copying… went when the panel asked, not when the write ended
+	write.release()
+	if err := result(t, panel, "the paste"); err != nil {
+		t.Fatal(err)
+	}
+	await(t, done, "the click")
+	if got := r.writes(); !slices.Equal(got, []string{"klipy-pick.gif", "paste-pick.gif"}) {
+		t.Errorf("clipboard writes = %q, want the menu's, then the paste's", got)
+	}
+	if last := r.f.Calls[len(r.f.Calls)-1]; last != "PasteShortcut" {
+		t.Errorf("last call = %q, want PasteShortcut after the paste's write (%q)", last, r.f.Calls)
+	}
+}
+
+// IN-03: Copying… goes when the panel asks, not when a slow lookup returns.
+func TestRecentCopyTextGoesAtOnce(t *testing.T) {
+	r := newMenuRig(t)
+	lookup, _ := r.holdLookup(false, nil) // it ignores the cancel and answers late
+	done := r.click("giphy:giphy-1")
+	await(t, lookup.reached, "the lookup")
+	if _, err := r.s.Copy(context.Background(), r.item(provider.FinerGifs, "copy-1", "Copy pick")); err != nil {
+		t.Fatal(err)
+	}
+	r.shows([]string{copying, cleared})
+	lookup.release()
+	await(t, done, "the click")
+	r.shows([]string{copying, cleared})
+}
+
+// Actions that leave the clipboard alone wait for a menu copy without stopping it, then work.
+func TestRecentCopyOtherActionsWait(t *testing.T) {
+	ctx := context.Background()
+	g := provider.Gif{SourceURL: "https://example.org/x", Provider: provider.FinerGifs}
+	for name, tc := range map[string]struct {
+		call string // what the platform records once it ran
+		act  func(*menuRig) error
+	}{
+		"download": {"", func(r *menuRig) error {
+			_, err := r.s.Download(ctx, r.item(provider.FinerGifs, "dl-1", "Download pick"))
+			return err
+		}},
+		"show in finder": {"RevealFile:", func(r *menuRig) error { return r.s.ShowDownload(ctx) }},
+		"open page":      {"OpenURL:", func(r *menuRig) error { return r.s.OpenPage(ctx, giphyGif) }},
+		"open source":    {"OpenURL:", func(r *menuRig) error { return r.s.OpenSource(ctx, g) }},
+		"accessibility": {"AccessibilityTrusted:true", func(r *menuRig) error {
+			_, err := r.s.RequestAccessibility(ctx)
+			return err
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newMenuRig(t)
+			if _, err := r.s.Download(ctx, r.item(provider.FinerGifs, "dl-0", "Earlier")); err != nil {
+				t.Fatal(err) // something for Show in Finder
+			}
+			download := r.hold("klipy-1")
+			done := r.click("klipy:klipy-1")
+			await(t, download.reached, "the download")
+			act := make(chan error, 1)
+			go func() { act <- tc.act(r) }()
+			r.waiting()
+			download.release()
+			if err := result(t, act, name); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			await(t, done, "the click")
+			r.shows([]string{copying, copied})
+			if tc.call != "" && !slices.ContainsFunc(r.f.Calls, func(c string) bool { return strings.HasPrefix(c, tc.call) }) {
+				t.Errorf("calls = %q, want %s", r.f.Calls, tc.call)
+			}
+		})
+	}
+}
+
+// A click made while a panel paste is between its write and ⌘V leaves that paste alone: the click's
+// write, and its failure's panel, come after ⌘V and a moment for the target app to read.
+func TestRecentCopyClickDuringPaste(t *testing.T) {
+	for _, tc := range []struct{ name, key, after string }{
+		{"copy", "klipy:klipy-1", "CopyFile:klipy-pick.gif"},
+		{"failure", "finergifs:broken-1", "fail:download_failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newMenuRig(t)
+			if err := r.lib.Touch(r.item(provider.FinerGifs, "broken-1", "Bad media")); err != nil {
+				t.Fatal(err)
+			}
+			r.c.Fail = func(e RecentCopyError) { r.f.Note("fail:" + e.Kind) }
+			paste := newGate(t)
+			var once sync.Once
+			r.s.Sleep = func(time.Duration) {
+				r.f.Note("sleep")
+				once.Do(func() {
+					paste.reached <- struct{}{}
+					<-paste.open
+				})
+			}
+			panel := make(chan error, 1)
+			go func() {
+				_, err := r.s.Paste(context.Background(), r.item(provider.FinerGifs, "paste-1", "Paste pick"))
+				panel <- err
+			}()
+			await(t, paste.reached, "the paste, panel hidden")
+			done := r.click(tc.key)
+			r.waiting()
+			paste.release()
+			if err := result(t, panel, "the paste"); err != nil {
+				t.Fatal(err)
+			}
+			await(t, done, "the click")
+			var got []string
+			for _, c := range r.f.Calls {
+				if p, ok := strings.CutPrefix(c, "CopyFile:"); ok {
+					c = "CopyFile:" + filepath.Base(p)
+				}
+				if c != "FrontmostApp" && !strings.HasPrefix(c, "AccessibilityTrusted") {
+					got = append(got, c)
+				}
+			}
+			want := []string{"CopyFile:paste-pick.gif", "hide", "sleep", "PasteShortcut", "sleep", tc.after}
+			if !slices.Equal(got, want) {
+				t.Errorf("calls = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// Clicks and panel copies all at once: a single panel is never refused, and its last copy wins.
+func TestRecentCopyClicksAndPanelAtOnce(t *testing.T) {
+	r := newMenuRig(t)
+	keys := []string{"klipy:klipy-1", "giphy:giphy-1", "clips:clip-1", "giphy:giphy-2", "finergifs:other-1"}
+	var wg sync.WaitGroup
+	for range 3 {
+		for _, k := range keys {
+			wg.Go(func() { r.c.Copy(r.app, k) })
 		}
 	}
-	download.release()
-	await(t, done, "the click")
-	r.shows([]string{copying, copied})
-	if got := r.clipboard(); got != "klipy-pick.gif" {
-		t.Errorf("clipboard = %q", got)
+	g := r.item(provider.FinerGifs, "copy-1", "Copy pick")
+	for range 10 {
+		if _, err := r.s.Copy(context.Background(), g); err != nil {
+			t.Errorf("panel copy: %v", err)
+		}
+	}
+	wg.Wait()
+	if _, err := r.s.Copy(context.Background(), g); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.clipboard(); got != "copy-pick.gif" || r.fails != nil {
+		t.Errorf("clipboard = %q, reports = %+v", got, r.fails)
 	}
 }
 
@@ -540,14 +748,14 @@ func TestRecentCopyClicksWaitForTheRunningOne(t *testing.T) {
 	await(t, write.reached, "the write")
 	second := r.click("giphy:giphy-2")
 	r.counted(2)
+	r.waiting()
 	third := r.click("finergifs:other-1")
 	r.counted(3)
-	time.Sleep(50 * time.Millisecond) // a click that does not wait would have reported busy by now
 	write.release()
 	for _, done := range []<-chan struct{}{first, second, third} {
 		await(t, done, "a click")
 	}
-	r.shows([]string{copying, cleared, copying, copied})
+	r.shows([]string{copying, cleared, copying, cleared, copying, copied})
 	if got := r.writes(); !slices.Equal(got, []string{"klipy-pick.gif", "other-pick.gif"}) {
 		t.Errorf("clipboard writes = %q", got)
 	}
@@ -592,13 +800,13 @@ func TestRecentCopyNotOvertaken(t *testing.T) {
 	if _, err := r.s.RequestAccessibility(ctx); err != nil {
 		t.Fatal(err)
 	}
-	r.s.busy.Lock() // something else is running
+	free := occupy(r.s) // something else is running
 	for name, act := range panelActions(r) {
 		if err := act(); !errors.Is(err, ErrBusy) {
 			t.Errorf("%s: err = %v, want busy", name, err)
 		}
 	}
-	r.s.busy.Unlock()
+	free()
 	lookup.release()
 	await(t, done, "the click")
 	r.shows([]string{copying, copied})
@@ -607,8 +815,9 @@ func TestRecentCopyNotOvertaken(t *testing.T) {
 	}
 }
 
-// A panel copy that began before the click: finished by the time the lookup ends, the click wins;
-// still running, the click is refused and says so.
+// A panel copy that began before the click: the click is the later request, so its GIF ends up on
+// the clipboard, whether the panel's copy is finished when the lookup ends or the click has to wait
+// for it (WR-01).
 func TestRecentCopyPanelBegunBeforeTheClick(t *testing.T) {
 	for _, finished := range []bool{true, false} {
 		t.Run(fmt.Sprintf("finished %v", finished), func(t *testing.T) {
@@ -625,26 +834,90 @@ func TestRecentCopyPanelBegunBeforeTheClick(t *testing.T) {
 			await(t, lookup.reached, "the lookup")
 			if finished {
 				download.release()
-				if err := <-panel; err != nil {
+				if err := result(t, panel, "the panel"); err != nil {
 					t.Fatal(err)
 				}
-			}
-			lookup.release()
-			await(t, done, "the click")
-			if !finished {
-				r.shows([]string{copying, cleared}, RecentCopyError{Provider: provider.GIPHY, ID: "giphy-1", Kind: "busy"})
+				lookup.release()
+			} else {
+				lookup.release()
+				r.waiting()
+				r.shows([]string{copying})
 				download.release()
-				if err := <-panel; err != nil {
+				if err := result(t, panel, "the panel"); err != nil {
 					t.Fatal(err)
 				}
-				return
 			}
+			await(t, done, "the click")
 			r.shows([]string{copying, copied})
 			if got := r.writes(); !slices.Equal(got, []string{"panel-pick.gif", "giphy-moment-1.gif"}) {
 				t.Errorf("clipboard writes = %q", got)
 			}
 		})
 	}
+}
+
+// Every wait ends when the app's context ends.
+func TestRecentCopyQuitEndsWaits(t *testing.T) {
+	t.Run("a click behind a download", func(t *testing.T) {
+		r := newMenuRig(t)
+		download := r.hold("dl-1")
+		save := make(chan error, 1)
+		go func() {
+			_, err := r.s.Download(context.Background(), r.item(provider.FinerGifs, "dl-1", "Download pick"))
+			save <- err
+		}()
+		await(t, download.reached, "the download")
+		done := r.click("klipy:klipy-1")
+		r.waiting()
+		r.quit()
+		await(t, done, "the click, the download still running")
+		if r.writes() != nil {
+			t.Errorf("clipboard writes = %q after quit", r.writes())
+		}
+		download.release()
+		if err := result(t, save, "the download"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("a download behind a menu copy", func(t *testing.T) {
+		r := newMenuRig(t)
+		menu := r.hold("klipy-1")
+		done := r.click("klipy:klipy-1")
+		await(t, menu.reached, "the menu's download")
+		save := make(chan error, 1)
+		go func() {
+			_, err := r.s.Download(context.Background(), r.item(provider.FinerGifs, "dl-1", "Download pick"))
+			save <- err
+		}()
+		r.waiting()
+		r.quit()
+		if err := result(t, save, "the download"); err != nil {
+			t.Fatal(err)
+		}
+		await(t, done, "the click")
+	})
+	t.Run("the panel's own context", func(t *testing.T) {
+		r := newMenuRig(t)
+		menu := r.hold("klipy-1")
+		done := r.click("klipy:klipy-1")
+		await(t, menu.reached, "the menu's download")
+		ctx, cancel := context.WithCancel(context.Background())
+		save := make(chan error, 1)
+		go func() {
+			_, err := r.s.Download(ctx, r.item(provider.FinerGifs, "dl-1", "Download pick"))
+			save <- err
+		}()
+		r.waiting()
+		cancel()
+		if err := result(t, save, "the download"); !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want cancelled", err)
+		}
+		menu.release()
+		await(t, done, "the click")
+		if _, err := r.s.Download(context.Background(), r.item(provider.FinerGifs, "dl-2", "Again")); err != nil {
+			t.Fatalf("the turn was not given back: %v", err)
+		}
+	})
 }
 
 func TestRecentCopyLogsNoContent(t *testing.T) {
