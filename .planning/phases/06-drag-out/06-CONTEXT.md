@@ -17,7 +17,7 @@ The user can drag any GIF from a provider grid, Favorites or Recents into anothe
 - [Panel] Vanishes as the pointer leaves it, not when the drag starts. A slip released inside does nothing
 - [File name] Same as Download, following "hide file names"
 - [Progress] The existing tile spinner and footer text, no percentage
-- [Go bar] Finder, Messages, Mail, Notes and TextEdit must pass. Other apps are only recorded. Esc is not required
+- [Go bar] Finder, Messages, Notes and TextEdit must pass. Apple's Mail app is recorded as untested (user, 2026-12-30: "Skip Mail"). Other apps are only recorded. Esc is not required
 - [No-go] If no setting works, drop drag and go on with the milestone
 
 ### Klipy

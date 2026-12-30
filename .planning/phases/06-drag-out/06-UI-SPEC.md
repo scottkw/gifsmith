@@ -266,7 +266,7 @@ Elements: E1 gesture · E2 progress and result text · E3 drag image · E4 panel
 
 **Headless checks** (`platform.Fake`, events in the headless page): 4px threshold; double-click, right-click and ⌃-click unchanged; placeholder does not drag; spinner and texts after a delayed download; copy works after an early release; dropped records Recents and cancelled or released do not; clipboard store untouched; hidden file name.
 
-**Native checks (user only):** the drag itself with Accessibility off, into Finder, Messages, Mail, Notes and TextEdit (all five must pass; other apps are only recorded); panel leaving and returning, also over full screen; focus after return; drag image; early release on real hardware; click and scroll feel; VoiceOver announcements.
+**Native checks (user only):** the drag itself with Accessibility off, into Finder, Messages, Notes and TextEdit (all four must pass; Apple's Mail app is skipped by the user and recorded as untested, other apps are only recorded); panel leaving and returning, also over full screen; focus after return; drag image; early release on real hardware; click and scroll feel; VoiceOver announcements.
 
 ---
 

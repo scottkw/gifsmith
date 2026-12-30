@@ -6,11 +6,15 @@
 
 | Step | Result | Source |
 |---|---|---|
-| 1 Clipboard | Pasteboard change count unchanged in all 3 drags. ⌘V after a drag not reported | log |
+| 1 Clipboard | Pasteboard change count unchanged in all 7 drags. ⌘V after a drag not reported | log |
 | 2 Finder, GIF | Accepted, moves | user, log |
 | 2 Messages, GIF | Accepted, moves | user, log |
-| 2 Messages, MP4 | Accepted, shown as a still picture. Whether it plays when clicked: not reported | user, log |
-| 2 Finder MP4; Mail, Notes, TextEdit | Not run | |
+| 2 Messages, MP4 | Accepted, still until clicked, then plays | user, log |
+| 2 TextEdit, GIF | Accepted, moves | user, log |
+| 2 TextEdit, MP4 | Accepted, video with a player overlay | user, log |
+| 2 Web mail in Chrome (optional), GIF and MP4 | Accepted. GIF moves inline, MP4 is an attachment. Chrome was frontmost; the site was not named | user, log |
+| 2 Apple's Mail app | Skipped by the user: untested | user |
+| 2 Finder MP4; Notes | Not run | |
 | 3 to 9 | Not run | |
 
 The no-go conditions (no drag starts, or Finder and Messages both refuse) are ruled out.
