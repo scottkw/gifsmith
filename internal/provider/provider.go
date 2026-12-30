@@ -112,6 +112,9 @@ type Gif struct {
 	MediumURL string `json:"mediumUrl,omitempty"` // Details preview; "" = use PreviewURL
 	// GifURL is the GIF rendition used for link and Markdown when DownloadURL is not a GIF (Clips).
 	GifURL string `json:"gifUrl,omitempty"`
+	// Query is the user's search text that found this GIF: the webview sends it with copy and paste,
+	// no provider fills it.
+	Query string `json:"query,omitempty"`
 }
 
 type Page struct {

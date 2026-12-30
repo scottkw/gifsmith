@@ -4,13 +4,19 @@ import (
 	"context"
 	"errors"
 	"log"
+	"slices"
 
 	"gifsmith/internal/provider"
 	"gifsmith/internal/search"
 	"gifsmith/internal/settings"
 )
 
-var errUnknownProvider = errors.New("unknown provider")
+var (
+	errUnknownProvider = errors.New("unknown provider")
+	errInvalidLookup   = errors.New("a lookup takes 1 to 100 GIPHY or Clips ids")
+)
+
+const maxLookupIDs = 100
 
 // GifService exposes search and trending to the webview. All provider HTTP stays
 // in Go, behind search.Service (cache, 429 budget, dedupe policy).
@@ -69,14 +75,7 @@ func (s *GifService) call(ctx context.Context, op, p string, get func(provider.I
 	}
 	page, err := get(id)
 	logProviderErr(op, p, err)
-	var pe *provider.Error
-	if errors.As(err, &pe) && pe.Kind == provider.KeyRejected {
-		kp := id
-		if id == provider.Clips {
-			kp = provider.GIPHY // Clips use the GIPHY key
-		}
-		s.Keys.MarkRejected(kp) // the Keys pane shows Rejected, as the panel does
-	}
+	s.markRejected(err)
 	if err != nil && ctx.Err() != nil {
 		return provider.Page{}, nil // the webview cancelled: an error now would surface as an unhandled rejection
 	}
@@ -84,6 +83,42 @@ func (s *GifService) call(ctx context.Context, op, p string, get func(provider.I
 		s.Clips.Trigger()
 	}
 	return page, err
+}
+
+// markRejected makes the Keys pane show Rejected, as the panel does, when err says the vendor refused the key.
+func (s *GifService) markRejected(err error) {
+	var pe *provider.Error
+	if !errors.As(err, &pe) || pe.Kind != provider.KeyRejected {
+		return
+	}
+	kp := pe.Provider
+	if kp == provider.Clips {
+		kp = provider.GIPHY // Clips use the GIPHY key
+	}
+	s.Keys.MarkRejected(kp)
+}
+
+// Details looks up 1 to 100 saved GIPHY or Clips IDs (search.Found). Go code may call it too. It needs
+// no passed Clips probe, since an entry saved earlier may still work, and it starts none. A cancelled
+// call is an error here: an empty answer would read as "all removed".
+func (s *GifService) Details(ctx context.Context, p string, ids []string) (search.Found, error) {
+	id, err := parse(p)
+	if err != nil {
+		return search.Found{}, err
+	}
+	if (id != provider.GIPHY && id != provider.Clips) || len(ids) < 1 || len(ids) > maxLookupIDs ||
+		slices.ContainsFunc(ids, func(v string) bool { return v == "" || len(v) > provider.MaxIDBytes }) {
+		return search.Found{}, errInvalidLookup
+	}
+	found, err := s.Svc.Lookup(ctx, id, ids)
+	// For a Clips lookup these mean the key is not approved for Clips: the GIPHY key itself is not marked.
+	var pe *provider.Error
+	if id == provider.Clips && errors.As(err, &pe) && (pe.Kind == provider.KeyRejected || pe.Status == 404) {
+		err = &provider.Error{Kind: provider.ClipsDisabled, Provider: provider.Clips, Status: pe.Status}
+	}
+	logProviderErr("details", p, err)
+	s.markRejected(err)
+	return found, err
 }
 
 // CheckClips re-probes once when the Clips result is unknown (the user chose
@@ -100,9 +135,4 @@ func logProviderErr(op, p string, err error) {
 	if errors.As(err, &pe) {
 		log.Printf("%s %s: %v", op, p, pe)
 	}
-}
-
-// Details is a stub.
-func (s *GifService) Details(ctx context.Context, p string, ids []string) (search.Found, error) {
-	return search.Found{}, nil
 }
