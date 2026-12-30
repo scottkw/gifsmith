@@ -76,7 +76,7 @@ await B.evaluate(() => (window.failCall = '"args":["favorites"]')); // TestHotke
 await favTest.click();
 const favMsg = B.locator("#hk-favorites-msg");
 await B.waitForFunction(() => document.getElementById("hk-favorites-msg").textContent.trim() !== "");
-if ((await favMsg.innerText()).trim() !== "Couldn't save this setting. Try again.") fail("a Test that failed to arm says: " + (await favMsg.innerText()));
+if ((await favMsg.innerText()).trim() !== "Couldn't test this shortcut. Try again.") fail("a Test that failed to arm says: " + (await favMsg.innerText()));
 await B.evaluate(() => (window.failCall = ""));
 
 // Once Open binds, the message goes.

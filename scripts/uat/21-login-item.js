@@ -19,11 +19,12 @@ if (await login.isChecked()) fail("Open at login checked by default");
 // set: "live" | "refuse" | "hold" (refused when released). snapshot: "live" | "hold".
 await B.evaluate(`(() => {
   const real = window.fetch.bind(window);
-  const f = (window.__fake = { status: "live", set: "live", snapshot: "live", calls: 0, held: { status: [], set: [], snapshot: [] } });
+  const f = (window.__fake = { status: "live", set: "live", snapshot: "live", calls: 0, axCalls: 0, held: { status: [], set: [], snapshot: [] } });
   const json = (status, v) => new Response(JSON.stringify(v), { status, headers: { "Content-Type": "application/json" } });
   const hold = (q) => new Promise((done) => f.held[q].push(done));
   window.fetch = async (u, o) => {
     const body = String(o?.body ?? "");
+    if (body.includes("3542966547")) f.axCalls++; // AccessibilityStatus, polled while Off
     if (body.includes("1301912701")) {
       f.calls++;
       const mode = f.status;
@@ -158,6 +159,28 @@ await callsAfter(beforeShow, "no read on settings:show", 1000);
 await B.waitForTimeout(100);
 await nextCall("polling did not restart");
 await boxIs(true, "the box after settings:show");
+
+// ⌘H hides the app with no settings:hide: only visibilitychange says so. Both polls stop, and
+// both read at once on the way back (04 IN-06).
+const docHidden = (v) =>
+  B.evaluate(`(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => ${v} });
+    document.dispatchEvent(new Event("visibilitychange"));
+  })()`);
+const axCalls = () => B.evaluate("window.__fake.axCalls");
+const axAfter = (n, why, timeout) => B.waitForFunction(`window.__fake.axCalls > ${n}`, null, { timeout }).catch(() => fail(why));
+await axAfter(await axCalls(), "no Accessibility poll while visible", 3000);
+await docHidden(true);
+await B.waitForTimeout(300);
+const axHidden = await axCalls();
+await stays(4500, "login poll after visibilitychange hidden");
+if ((await axCalls()) !== axHidden) fail("Accessibility poll after visibilitychange hidden: " + ((await axCalls()) - axHidden) + " calls");
+const loginShown = await calls();
+const axShown = await axCalls();
+await docHidden(false);
+await callsAfter(loginShown, "no login read on becoming visible", 1000);
+await axAfter(axShown, "no Accessibility read on becoming visible", 1000);
+await axAfter(await axCalls(), "Accessibility polling did not restart", 3000);
 
 // Another pane: no reads, even on focus or settings:show.
 await B.getByRole("tab", { name: "Keys", exact: true }).click();

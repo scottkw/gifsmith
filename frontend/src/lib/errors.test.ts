@@ -216,6 +216,15 @@ test('download errors show F2, F3 and F4', () => {
   assert.equal(actionErrorText('not_media', g, 'copy'), F3);
 });
 
+test('a download that is too large or not allowed does not blame the connection (03 IN-03)', () => {
+  const g = { provider: 'klipy' } as Parameters<typeof actionErrorText>[1];
+  const clip = { provider: 'clips', isClip: true } as Parameters<typeof actionErrorText>[1];
+  assert.equal(actionErrorText('too_large', g, 'download'), 'This GIF is too large to download (over 50 MB). Try another GIF.');
+  assert.equal(actionErrorText('too_large', clip, 'download'), 'This MP4 is too large to download (over 50 MB). Try another clip.');
+  assert.equal(actionErrorText('not_allowed', g, 'download'), "This GIF's address isn't allowed. Nothing was saved. Try another GIF.");
+  assert.equal(actionErrorText('not_allowed', clip, 'download'), "This MP4's address isn't allowed. Nothing was saved. Try another clip.");
+});
+
 test('square crop errors show F6 and F7', () => {
   const g = { provider: 'giphy' } as Parameters<typeof actionErrorText>[1];
   assert.equal(actionErrorText('crop_failed', g), "Couldn't crop this GIF. Press ↵ to copy it as is, or pick another GIF.");
@@ -259,7 +268,7 @@ test('Keys pane save, remove and remove-failed texts (K-A, K-D, K-F)', () => {
   assert.equal(keyRemoveFailedText(), "Couldn't remove the key from the macOS Keychain. Try again.");
 });
 
-test('hotkeyErrorText: H1, H2, H3, H4, H4b and H7 with the combo as glyphs', () => {
+test('hotkeyErrorText: H1, H2, H3, H4, H4b, H7 and a Test that cannot start, with the combo as glyphs', () => {
   assert.equal(hotkeyErrorText('hotkey_no_modifier', 'H', ''), 'Include ⌘, ⌥ or ⌃ in the shortcut.');
   assert.equal(hotkeyErrorText('hotkey_duplicate', 'Ctrl+Option+Cmd+F', 'Open Favorites'), '⌃⌥⌘F is already used for Open Favorites.');
   assert.equal(hotkeyErrorText('hotkey_duplicate', 'Cmd+Ctrl+Option+G', 'Open Gifsmith'), '⌃⌥⌘G is already used for Open Gifsmith.');
@@ -273,6 +282,7 @@ test('hotkeyErrorText: H1, H2, H3, H4, H4b and H7 with the combo as glyphs', () 
     "macOS couldn't register ⌃⌥⌘J, and your previous shortcut stopped working. Choose another one.",
   );
   assert.equal(hotkeyErrorText('test_failed', 'Cmd+Ctrl+Option+F', ''), 'Nothing happened. Another app may be using ⌃⌥⌘F. Try a different shortcut.');
+  assert.equal(hotkeyErrorText('test_not_started', 'Cmd+Ctrl+Option+F', ''), "Couldn't test this shortcut. Try again.");
   assert.equal(hotkeyErrorText('prefs_write_failed', 'Cmd+Ctrl+Option+F', ''), "Couldn't save this setting. Try again.");
 });
 
