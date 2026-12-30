@@ -326,10 +326,15 @@ Threats: hostile or huge vendor title in the menu (truncate by runes); looked-up
 ## Open Questions (riskiest first)
 
 1. **What does Phase 7 leave in a GIPHY/Clips entry, and how is it looked up?** Phase 7 is unplanned. Each menu copy then needs one request. Recommendation: Phase 7 exposes one `resolve(ctx, provider, id) (Gif, error)`; decide D1 first.
+   **RESOLVED** by 07-05 (an entry holds provider, ID, isClip and the search text) and 07-03 (`GifService.Details`, one ID allowed); used in 08-05.
 2. **Can an ordinary key look up a Clip by ID?** Unverified [DOC: ROADMAP Phase 7]. If not, Clips rows will always fail to copy; consider hiding them then.
+   **RESOLVED** by 08-05 and 08-06: the rows stay and the panel names the reason, so either answer works. The fact itself comes from 07-06 Task 2 (`scripts/giphy-check.py`).
 3. **Do live item changes look right with the menu open, and does the tray text show?** Source says the APIs apply in place; only the user can see it.
+   **OPEN, holds nothing up:** the menu of 08-02 is right at the next opening in any case. The user looks at both in 08-07 Task 2, steps 4 and 6.
 4. **Clip autoplay in this WKWebView**, and whether `visibility: hidden` really pauses grid GIFs.
+   **RESOLVED** for the video by 08-04: a WKWebView probe during planning showed that a muted video starts by itself, loops and pauses when its window is hidden. **OPEN, holds nothing up,** for the grid: 08-03 assumes it, and the user sees in 08-07 Task 2, step 9, whether the preview runs smoothly.
 5. **Does `WindowHide` fire on `orderOut:` for the non-activating panel?** If not, use `document.visibilitychange` or also hook `WindowLostFocus` (without disturbing Phase 6's drag hook).
+   **RESOLVED** by 08-03: the page gets `visibilitychange` when the panel is ordered out (same probe), so no window event is needed.
 </open_questions>
 
 <sota_updates>

@@ -181,7 +181,7 @@ Position comes first so it is never the part cut off; a long title ends in the f
 | ↑ ↓ | Captured, nothing happens |
 | Next page | The existing rule: stepping into the last 2 grid rows loads it. The preview does not change while it loads; `+` shows there is more, and → works again once it lands |
 | ↵, ⌘↵, ⌘⇧C, ⌘⇧M, ⌘O, ⌘S, ⌘⇧F, ⌘K | Act on the item shown, as in the grid |
-| ⌘⌫ | Library tab: removes the item shown (placeholders: see below). Provider tab: ordinary text editing, which changes the query and closes the preview (an empty box has nothing to change, so the preview stays) |
+| ⌘⌫ | Library tab: with the caret at the start of the text box and nothing selected in it, removes the item shown, filter text or not (03 IN-02; the same for placeholders). Otherwise it edits the text, which closes the preview. Provider tab: ordinary text editing, which changes the query and closes the preview (an empty box has nothing to change, so the preview stays) |
 | ⌘Z | While an Undo toast shows: undo. Otherwise ordinary text editing, which changes the query and closes the preview |
 | ⌘P | Play / pause, only under Reduce Motion. Otherwise captured and ignored |
 | ⌘I | Replaces the preview with Details; Esc then goes to the grid **[default]** |
@@ -199,7 +199,7 @@ The preview also closes when: the panel hides for any reason (the video must sto
 | Media box | The placeholder's icon and label centred, or the pulse while loading (no pulse under Reduce Motion). `MP4` badge for Clips. No Play button |
 | Footer centre | Phase 7's sentence, in place of `{n} of {total} · {title}` |
 | Footer hints | `↵ Try Again   ⌘K Actions   Esc Back` when Try Again is offered, else `⌘K Actions   Esc Back` |
-| ⌘⌫ | Filter box empty: removes the entry, with the Undo toast. Filter text present: left to the text box, so it edits the text and closes the preview; remove through ⌘K, where the row then shows no shortcut |
+| ⌘⌫ | Same rule as on every library entry: with the caret at the start of the text box and nothing selected in it, removes the entry, with the Undo toast. Otherwise it edits the text and closes the preview; remove through ⌘K. The `⌘⌫ Remove` hint of the grid's footer and the shortcut in the ⌘K row show only while the filter box is empty |
 | Details arrive | The media fills in without closing the preview |
 
 ### Actions while previewing
@@ -352,8 +352,9 @@ Copies the file (GIF, or MP4 for Clips) to the clipboard. Never opens the panel,
 | From the click until the copy ends | `Copying…` |
 | Success | `Copied` for 1.5 s, then icon only |
 | Failure | Removed at once |
+| Overtaken: the user copied or pasted something from the panel after the click | Removed at once, nothing more shown; the clipboard keeps what the panel put there |
 
-A new click restarts this from `Copying…`; an earlier timer must not clear the new text. No notification, no sound.
+A new click replaces the copy that is still running, and restarts this from `Copying…`; the last click wins; an earlier timer must not clear the new text. No notification, no sound.
 
 ### Failure: the panel opens with the error (MENU-03)
 
@@ -479,4 +480,4 @@ Elements: E1 preview · E2 suggestion row · E3 Recents submenu · E4 menu copy.
 - [x] Dimension 6 Registry Safety: PASS
 - [x] Dimension 7 Inventory Provenance: PASS
 
-**Approval:** approved 2026-12-29 after corrections
+**Approval:** approved 2026-12-29 after corrections. Changed after approval, 2026-12-29: ⌘⌫ follows the caret rule shipped in c2acf39 (section 1), and a menu copy that is overtaken by a later one is dropped (section 3).
