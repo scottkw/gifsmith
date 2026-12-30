@@ -19,11 +19,13 @@ import (
 	"testing"
 	"time"
 
+	"gifsmith/internal/budget"
 	"gifsmith/internal/platform"
 	"gifsmith/internal/provider"
 	"gifsmith/internal/provider/fakeapi"
 	"gifsmith/internal/provider/finergifs"
 	"gifsmith/internal/provider/giphy"
+	"gifsmith/internal/provider/httpx"
 	"gifsmith/internal/provider/klipy"
 	"gifsmith/internal/search"
 	"gifsmith/internal/settings"
@@ -89,7 +91,7 @@ func newSettings(t *testing.T, base string) settingsFixture {
 	events := []string{}
 	data := []any{}
 	dir := t.TempDir()
-	s = &SettingsService{Keys: keys, Store: settings.OpenStore(dir), Platform: &platform.Fake{}, Svc: svc, NewClient: newClient, Emit: func(n string, d ...any) {
+	s = &SettingsService{Keys: keys, Store: settings.OpenStore(dir), Platform: &platform.Fake{}, Svc: svc, NewClient: newClient, Budget: budget.Open(dir, nil), Emit: func(n string, d ...any) {
 		mu.Lock()
 		defer mu.Unlock()
 		events = append(events, n)
@@ -118,6 +120,28 @@ func captureLog(t *testing.T) *bytes.Buffer {
 	log.SetOutput(&buf)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	return &buf
+}
+
+// countRequests counts the fixture's provider calls as main.go does.
+func countRequests(t *testing.T, f settingsFixture) {
+	t.Helper()
+	httpx.OnResult = f.svc.Budget.Record
+	t.Cleanup(func() { httpx.OnResult = nil })
+}
+
+func TestRequestsLeftCountsTheKeyCheck(t *testing.T) {
+	f := newSettings(t, "")
+	countRequests(t, f)
+	ctx := context.Background()
+	if got := f.svc.RequestsLeft(ctx); got != (budget.Left{Giphy: 100, Klipy: 100}) {
+		t.Errorf("before any call: %+v", got)
+	}
+	if err := f.svc.SaveKey(ctx, "klipy", "uat-key-123"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.svc.RequestsLeft(ctx); got != (budget.Left{Giphy: 100, Klipy: 99}) {
+		t.Errorf("after saving a Klipy key: %+v", got)
+	}
 }
 
 func TestSaveKeyVerifiesAndSeeds(t *testing.T) {

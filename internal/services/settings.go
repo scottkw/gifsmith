@@ -14,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"gifsmith/internal/budget"
 	"gifsmith/internal/platform"
 	"gifsmith/internal/provider"
 	"gifsmith/internal/provider/giphy"
@@ -35,6 +36,7 @@ type SettingsService struct {
 	Emit         func(name string, data ...any)
 	Clips        *search.Clips
 	ApplyTheme   func(theme string) // native appearance + window backgrounds; nil in tests
+	Budget       *budget.Counter    // the request count of each key
 	Autostart    Autostarter
 	Executable   func() (string, error) // os.Executable; injectable for the not-in-Applications check
 	Hotkeys      *Hotkeys
@@ -104,6 +106,9 @@ func (s *SettingsService) SaveKey(ctx context.Context, p, key string) error {
 	}
 	return nil
 }
+
+// RequestsLeft is the estimate of requests left this hour, per key.
+func (s *SettingsService) RequestsLeft(ctx context.Context) budget.Left { return s.Budget.Left() }
 
 // KeyStatus is one provider's key state for the Keys pane: never more than the last 4 characters.
 type KeyStatus struct {

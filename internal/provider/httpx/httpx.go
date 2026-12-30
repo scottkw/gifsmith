@@ -11,15 +11,22 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"gifsmith/internal/provider"
 )
 
 var UserAgent = "Gifsmith/0.2"
+
+// OnResult, set once before any request, is told about each request that reached the vendor, or
+// probably did: the HTTP status, or 0 for one sent but not answered. nil = not counted. It gets no
+// URL and no header: both can hold a key.
+var OnResult func(p provider.ID, status int)
 
 const (
 	maxBody       = 8 << 20
@@ -34,7 +41,17 @@ func GetJSON(ctx context.Context, c *http.Client, p provider.ID, rawURL string, 
 		return 0, &provider.Error{Kind: provider.HTTP, Provider: p} // malformed URL is a bug; never echo it
 	}
 	req.Header.Set("User-Agent", UserAgent)
+	var sent atomic.Bool // set from the transport's write goroutine once the request is going out
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{WroteHeaders: func() { sent.Store(true) }}))
 	resp, err := c.Do(req)
+	report := OnResult
+	switch {
+	case report == nil:
+	case err == nil:
+		report(p, resp.StatusCode)
+	case sent.Load():
+		report(p, 0)
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return 0, ctx.Err()

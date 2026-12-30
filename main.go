@@ -9,11 +9,13 @@ import (
 	"os"
 	"time"
 
+	"gifsmith/internal/budget"
 	"gifsmith/internal/library"
 	"gifsmith/internal/platform"
 	"gifsmith/internal/provider"
 	"gifsmith/internal/provider/finergifs"
 	"gifsmith/internal/provider/giphy"
+	"gifsmith/internal/provider/httpx"
 	"gifsmith/internal/provider/klipy"
 	"gifsmith/internal/search"
 	"gifsmith/internal/services"
@@ -68,6 +70,10 @@ func main() {
 	panel := &services.PanelService{}
 	keys := settings.NewKeys(d.Secrets)
 	keys.Load()
+	// Every provider request passes httpx, so each is counted there; set before any can run.
+	counter := budget.Open(d.ConfigDir, nil)
+	httpx.OnResult = counter.Record
+
 	var settingsSvc *services.SettingsService // set below, before any request; clients read Params per request
 	params := func() provider.Params { return settingsSvc.Params() }
 	clipsClient := &giphy.Client{BaseURL: d.GiphyBase, Key: keys.Func(provider.GIPHY), HTTP: d.HTTP, Clips: true, Params: params}
@@ -93,7 +99,7 @@ func main() {
 			return &klipy.Client{BaseURL: d.KlipyBase, Key: candidate, HTTP: d.HTTP, Params: params}
 		}
 		return &giphy.Client{BaseURL: d.GiphyBase, Key: candidate, HTTP: d.HTTP, Params: params}
-	}, PickFolder: d.PickFolder, DefaultDownloads: d.DownloadsDir}
+	}, PickFolder: d.PickFolder, DefaultDownloads: d.DownloadsDir, Budget: counter}
 	actions.DownloadsDir = settingsSvc.DownloadDir // read at call time: a new folder applies to the next download
 	actions.HideFilenames = settingsSvc.HideFilenames
 
@@ -140,6 +146,7 @@ func main() {
 	})
 	settingsSvc.Emit = func(n string, data ...any) { app.Event.Emit(n, data...) }
 	updates.Emit = settingsSvc.Emit
+	counter.OnChange = func(l budget.Left) { app.Event.Emit("budget:changed", l) }
 	settingsSvc.Autostart = d.Autostart
 	if d.Autostart == nil {
 		settingsSvc.Autostart = app.Autostart // SMAppService on macOS 13+ for the bundled app

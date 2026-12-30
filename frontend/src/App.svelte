@@ -26,6 +26,7 @@
     removeRecent,
     removeSearch,
     requestAccessibility,
+    requestsLeft,
     revealUpdates,
     saveSearch,
     search,
@@ -40,12 +41,14 @@
     type Page,
     type ProviderErr,
     type ProviderStatus,
+    type RequestsLeft,
     type Result,
     type SettingsSnapshot,
     type TextKind,
     type UpdateStatus,
   } from './lib/api';
   import { updateToastText } from './lib/update';
+  import { panelNote, type BudgetKey } from './lib/budget';
   import { actionErrorText, downloadedText, errorState, libraryErrorText, pagingMessage, providerName, revokedMessage } from './lib/errors';
   import { buildActions, type ActionId, type ActionRow } from './lib/actions';
   import { move, nearEnd, routeKey } from './lib/grid';
@@ -192,6 +195,24 @@
   const attribution = $derived(
     !libTab ? slot.attribution : items[selected] ? slotById(items[selected].provider).attribution : '',
   );
+  // The request estimate (BUDG-01). Only shown: nothing reads it before a request.
+  let requests = $state<RequestsLeft | null>(null);
+  let budgetEvents = 0; // budget:changed count, so a slower read never overwrites a newer one
+  function readRequests() {
+    const seen = budgetEvents;
+    requestsLeft().then((l) => seen === budgetEvents && (requests = l), () => {});
+  }
+  // The key the view spends requests on (07-UI-SPEC section 1); null = none, no note.
+  const noteKey = $derived.by((): BudgetKey | null => {
+    if (libTab) {
+      if (!library || library.unreadable.includes(libTab)) return null;
+      return library[libTab].some((e) => e.gif.provider === 'giphy' || e.gif.provider === 'clips') ? 'giphy' : null;
+    }
+    if (statuses === null || card || active === 'finergifs') return null;
+    if (active !== 'clips') return active;
+    return giphyKey && cur.err?.kind !== 'key_rejected' && cur.err?.kind !== 'key_missing' ? 'giphy' : null;
+  });
+  const note = $derived(panelNote(noteKey ? requests?.[noteKey] : undefined, noteKey));
   // S8: Finer Gifs has no trending list, so a short query shows a prompt and makes no request.
   const finerIdle = $derived(active === 'finergifs' && [...query.trim()].length < 2);
   // S1: a key slot without a key; S13: its stored key was rejected (key_missing: Go lost it meanwhile).
@@ -286,7 +307,15 @@
   onMount(async () => {
     input.focus();
     motionQuery.addEventListener('change', (e) => (reducedMotion = e.matches));
+    Events.On('budget:changed', (e) => {
+      budgetEvents++;
+      requests = e.data as RequestsLeft;
+    });
+    readRequests();
+    // Old calls drop out of the hour without any new one: read again each minute while visible.
+    setInterval(() => document.hidden || readRequests(), 60_000);
     Events.On('panel:show', () => {
+      readRequests();
       clearTimeout(hideTimer); // a copy just before this show must not hide the panel again (02 IN-07)
       menuOpen = detailsOpen = false; // never reopen on their own
       chip = -1;
@@ -1005,9 +1034,18 @@
       aria-expanded={items.length > 0}
       aria-controls="grid"
       aria-activedescendant={chip >= 0 ? `chip-${chip}` : selected >= 0 && !detail ? `tile-${selected}` : undefined}
+      aria-describedby={note ? 'request-note' : undefined}
     />
     {#if busy}
       <span class="spinner busy" role="status" aria-label="Loading"></span>
+    {/if}
+    {#if note}
+      <span id="request-note" class="note" class:warn={note.warn} role="note" title={note.label} aria-label={note.label}>
+        {#if note.warn}
+          <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" /><path d="M8 5v3.5" /><circle class="dot" cx="8" cy="11" r="0.4" /></svg>
+        {/if}
+        {note.text}
+      </span>
     {/if}
   </header>
 
@@ -1246,6 +1284,30 @@
   .busy {
     flex: none;
     color: var(--text-secondary);
+  }
+  /* The request estimate: quiet until it warns, never focusable or announced on change. */
+  .note {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    font: var(--label);
+    color: var(--text-secondary);
+  }
+  .note.warn {
+    color: var(--destructive);
+  }
+  .note svg {
+    width: 12px;
+    height: 12px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+  }
+  .note .dot {
+    fill: currentColor;
   }
   .content {
     position: relative;
