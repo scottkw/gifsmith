@@ -93,6 +93,16 @@ func runOrder(t *testing.T, state, events string) {
 		}
 	}
 
+	saved := func() { // the click it waited for was stopped: the download runs now, and would refuse the next request
+		if saving == nil {
+			return
+		}
+		if err := result(t, saving, "the waiting download"); err != nil {
+			t.Fatalf("the waiting download: %v", err)
+		}
+		saving = nil
+	}
+
 	firstKey := "giphy:giphy-1"
 	firstFile := "giphy-moment-1.gif"
 	lookup := func() {}
@@ -148,6 +158,7 @@ func runOrder(t *testing.T, state, events string) {
 		stopped = stopped || pending != ""
 		pending = ""
 		want = append(want, file)
+		saved()
 	}
 	quit := false
 	for _, e := range events {
@@ -160,12 +171,7 @@ func runOrder(t *testing.T, state, events string) {
 			if running == nil {
 				written()
 			}
-			if saving != nil { // the click before it is stopped: the download that waited runs now
-				if err := result(t, saving, "the waiting download"); err != nil {
-					t.Fatalf("the waiting download: %v", err)
-				}
-				saving = nil
-			}
+			saved()
 		case 'C':
 			panel("copy-pick.gif", func() (Result, error) { return r.s.Copy(ctx, item("copy-1", "Copy pick")) })
 		case 'P':
@@ -217,11 +223,7 @@ func runOrder(t *testing.T, state, events string) {
 	for _, c := range clicks {
 		await(t, c, "a click")
 	}
-	if saving != nil {
-		if err := result(t, saving, "the waiting download"); err != nil {
-			t.Fatalf("the waiting download: %v", err)
-		}
-	}
+	saved()
 
 	if got := r.writes(); !slices.Equal(got, want) {
 		t.Errorf("clipboard writes = %q, want %q", got, want)
