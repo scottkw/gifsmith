@@ -1,13 +1,16 @@
 package services
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
 
 	"gifsmith/internal/library"
+	"gifsmith/internal/provider"
 )
 
 // menuNameRunes is the longest name in a menu bar Recents row; AppKit does not shorten menu items.
@@ -78,8 +81,57 @@ func menuTime(at, now time.Time) string {
 	return at.Format("Jan 2, 2006, 15:04")
 }
 
-func menuRecents(library.Snapshot, time.Time) ([]MenuGroup, string) { return nil, "" }
+// menuRecentRows is how many recents of each provider the menu bar shows.
+const menuRecentRows = 5
 
-// RunMenuRecents is a stub.
-func RunMenuRecents(context.Context, func() library.Snapshot, <-chan struct{}, func() time.Time, func([]MenuGroup, string)) {
+// recentKey is a recent's identity in the menu: "provider:id".
+func recentKey(g provider.Gif) string { return string(g.Provider) + ":" + g.ID }
+
+// menuRecents turns the saved lists into the Recents submenu: up to menuRecentRows rows per provider
+// in tab order, newest first as the list is, or one line that says why there are none.
+func menuRecents(snap library.Snapshot, now time.Time) ([]MenuGroup, string) {
+	if slices.Contains(snap.Unreadable, "recents") {
+		return nil, "Couldn't load Recents. Reopen Gifsmith."
+	}
+	if len(snap.Recents) == 0 {
+		return nil, "No recent GIFs"
+	}
+	var groups []MenuGroup
+	for _, p := range []struct {
+		id     provider.ID
+		header string
+	}{{provider.GIPHY, "GIPHY"}, {provider.Clips, "Clips"}, {provider.Klipy, "Klipy"}, {provider.FinerGifs, "Finer Gifs"}} {
+		var entries []MenuEntry
+		for _, e := range snap.Recents {
+			if e.Gif.Provider == p.id && len(entries) < menuRecentRows {
+				// The Store keeps no title for GIPHY and Clips, and a search text for nothing else.
+				entries = append(entries, MenuEntry{recentKey(e.Gif), cmp.Or(e.Query, e.Gif.Title), time.UnixMilli(e.At), e.Gif.Ad})
+			}
+		}
+		groups = append(groups, MenuGroup{p.header, MenuRows(entries, now)})
+	}
+	return groups, ""
+}
+
+// RunMenuRecents keeps the menu bar Recents current until ctx ends: at once, after every signal on
+// changed, and when the local date changes, because the labels show times relative to today. The
+// lists are read only then, so an unreadable file is not read and logged every minute.
+func RunMenuRecents(ctx context.Context, snapshot func() library.Snapshot, changed <-chan struct{}, now func() time.Time, set func([]MenuGroup, string)) {
+	tick := time.NewTicker(time.Minute)
+	defer tick.Stop()
+	for {
+		t := now()
+		set(menuRecents(snapshot(), t))
+		day := t.Format(time.DateOnly)
+		for wait := true; wait; {
+			select {
+			case <-ctx.Done():
+				return
+			case <-changed:
+				wait = false
+			case <-tick.C:
+				wait = now().Format(time.DateOnly) == day
+			}
+		}
+	}
 }

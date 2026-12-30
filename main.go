@@ -65,7 +65,8 @@ func main() {
 	stage := &staging.Store{Dir: d.StagingDir, HTTP: &http.Client{}, Allow: d.Allow}
 	actions := &services.ActionService{Platform: plat, Staging: stage}
 	// Favorites, Recents and recent searches live next to settings.json; metadata only (D-09).
-	lib := &library.Store{Dir: d.ConfigDir, Allow: d.Allow}
+	// Changed exists before anything can write: each change to a list tells the menu bar.
+	lib := &library.Store{Dir: d.ConfigDir, Allow: d.Allow, Changed: make(chan struct{}, 1)}
 	actions.Recents = lib
 	panel := &services.PanelService{}
 	keys := settings.NewKeys(d.Secrets)
@@ -185,6 +186,8 @@ func main() {
 		settingsSvc.ApplyStartup()
 		hk.Start(store.Get().Hotkeys)
 		sh.SetOpenAccelerator(hk.Bindings().Open)
+		// Not earlier: SetRecents waits for the main thread, which serves only once the app runs.
+		go services.RunMenuRecents(app.Context(), lib.Snapshot, lib.Changed, time.Now, sh.SetRecents)
 		if d.UpdateAuto { // about 10 s after launch, then daily, while the Settings box is on (D-28)
 			go services.RunAutoUpdates(app.Context(), updates, func() bool { return !store.Get().UpdateCheckOff }, 10*time.Second, 24*time.Hour)
 		}

@@ -258,6 +258,10 @@ func (s *Store) write(l *list, items []Entry) error {
 		return err
 	}
 	l.items = items
+	select {
+	case s.Changed <- struct{}{}:
+	default: // a signal is already waiting, or nobody listens: never wait here, the lock is held
+	}
 	return nil
 }
 
