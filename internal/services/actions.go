@@ -380,6 +380,12 @@ func (a *ActionService) Drag(ctx context.Context, g provider.Gif) (string, error
 		log.Printf("drag %s: %v", g.Provider, err)
 		return "", stageErr(err)
 	}
+	// Before the turn: a drag let go must neither wait for it nor be told busy, and of two drags of
+	// one GIF only the one still held may take it.
+	if press == 0 || a.Platform.Press() != press {
+		log.Printf("drag %s: %s", g.Provider, platform.DragReleased)
+		return platform.DragReleased, nil
+	}
 	done, err := a.turn.use(ctx)
 	if err != nil {
 		return "", err

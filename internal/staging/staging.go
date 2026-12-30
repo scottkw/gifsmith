@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -49,6 +50,7 @@ type Store struct {
 	HTTP     *http.Client
 	Allow    func(p provider.ID, u *url.URL) bool // nil = VendorAllow
 	maxBytes int64                                // 0 = 50 MB (tests lower it)
+	keeping  sync.Map                             // "provider:id" -> *sync.Mutex, held by Keep
 }
 
 // Fetch downloads g.DownloadURL to <Dir>/<sha1(provider:id)[:16]>/<slug>.gif (.mp4 for a Clip) and
@@ -59,13 +61,18 @@ func (s *Store) Fetch(ctx context.Context, g provider.Gif) (string, error) {
 }
 
 // Keep is Fetch for a drag: the file has its download name, and one that is there already is
-// returned without a request.
+// returned without a request. Calls for one GIF take turns: two downloads would write one .part file.
 func (s *Store) Keep(ctx context.Context, g provider.Gif, hide bool) (string, error) {
+	key := string(g.Provider) + ":" + g.ID
+	lock, _ := s.keeping.LoadOrStore(key, &sync.Mutex{}) // never removed: one per dragged GIF until quit
+	mu := lock.(*sync.Mutex)
+	mu.Lock() // does not follow ctx: the download ahead ends within fetchTimeout
+	defer mu.Unlock()
 	stem, ext := FileStem(g, hide), ".gif"
 	if g.IsClip {
 		ext = ".mp4"
 	}
-	final := filepath.Join(s.dirFor(string(g.Provider)+":"+g.ID), stem+ext)
+	final := filepath.Join(s.dirFor(key), stem+ext)
 	if fi, err := os.Lstat(final); err == nil && fi.Mode().IsRegular() {
 		return final, nil
 	}
