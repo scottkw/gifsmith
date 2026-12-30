@@ -1,11 +1,14 @@
-// Package search sits in front of every provider: TTL cache, 429 budget and
-// the dedupe policy. Domain code only: no Wails imports, nothing on disk.
+// Package search sits in front of every provider: the 429 budget, the dedupe
+// policy and a TTL cache for Klipy and Finer Gifs pages. GIPHY's answers (GIFs
+// and Clips) are never kept: its API rules forbid caching them. Domain code
+// only: no Wails imports, nothing on disk.
 package search
 
 import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -31,7 +34,8 @@ type block struct {
 	known bool // the vendor sent a Retry-After
 }
 
-// Service caches API metadata in memory only and never retries into a 429.
+// Service keeps Klipy and Finer Gifs pages in memory only, keeps nothing of GIPHY's (see kept), and
+// never retries into a 429.
 type Service struct {
 	providers map[provider.ID]provider.Provider
 	now       func() time.Time
@@ -63,8 +67,15 @@ func (s *Service) Trending(ctx context.Context, p provider.ID, cursor string) (p
 	})
 }
 
-// Seed stores a trending page fetched elsewhere (key verification doubles as the first trending fetch).
+// kept reports whether p's pages may be cached. GIPHY's API rules forbid it for GIFs and Clips.
+func kept(p provider.ID) bool { return budget(p) != provider.GIPHY }
+
+// Seed stores a trending page fetched elsewhere (Klipy's key verification doubles as the first
+// trending fetch). A GIPHY page is dropped.
 func (s *Service) Seed(p provider.ID, cursor string, pg provider.Page) {
+	if !kept(p) {
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cache[string(p)+"|trending||"+cursor] = entry{dedupe(p, pg), s.now().Add(TrendingTTL)}
@@ -160,7 +171,7 @@ func (s *Service) get(p provider.ID, rest string, ttl time.Duration, call func(p
 		s.mu.Unlock()
 		return provider.Page{}, err
 	}
-	if e, ok := s.cache[key]; ok && s.now().Before(e.expires) {
+	if e, ok := s.cache[key]; ok && kept(p) && s.now().Before(e.expires) {
 		s.mu.Unlock()
 		return e.page, nil
 	}
@@ -174,7 +185,7 @@ func (s *Service) get(p provider.ID, rest string, ttl time.Duration, call func(p
 	}
 	pg = dedupe(p, pg)
 	s.mu.Lock()
-	if s.gen[budget(p)] == gen { // the key or parameters changed mid-flight: answer the caller, never cache the old page
+	if kept(p) && s.gen[budget(p)] == gen { // the key or parameters changed mid-flight: answer the caller, never cache the old page
 		s.cache[key] = entry{pg, s.now().Add(ttl)}
 	}
 	s.mu.Unlock()
@@ -199,9 +210,63 @@ func dedupe(p provider.ID, pg provider.Page) provider.Page {
 	return pg
 }
 
-// Blocked reports whether p's budget is inside a 429 block.
-func (s *Service) Blocked(p provider.ID) bool {
-	return s.BlockedErr(p) != nil
+// Found is the answer of a lookup by ID. An asked ID in neither list is one GIPHY answered without:
+// it did not return it. Neither list is ever nil.
+type Found struct {
+	Items     []provider.Gif `json:"items"`     // match by ID, never by place
+	Unchecked []string       `json:"unchecked"` // asked, but GIPHY gave no answer about them
+}
+
+// byID is a client that can look items up (giphy.Client).
+type byID interface {
+	ByID(ctx context.Context, ids []string) ([]provider.Gif, error)
+}
+
+// shortcut: 16 requests find one dead ID among 100 (GIPHY may refuse the whole batch for it); with
+// more dead ones the rest stays unchecked. Find a cheaper way if GIPHY turns out to do that.
+const maxLookupRequests = 16
+
+// Lookup asks GIPHY or Clips for ids, uncached and inside the 429 budget. A GIF batch answered 400 or
+// 404 is split in half and asked again; a single ID answered so is missing. The error of the first
+// request is returned; a later one ends the work and leaves the rest in Unchecked.
+func (s *Service) Lookup(ctx context.Context, p provider.ID, ids []string) (Found, error) {
+	found := Found{Items: []provider.Gif{}, Unchecked: []string{}}
+	pr, ok := s.providers[p].(byID)
+	if !ok || budget(p) != provider.GIPHY {
+		return found, ErrUnknownProvider
+	}
+	var queue [][]string // batches still to ask for, oldest first: the large halves before the small ones
+	// A comma would split one ID into two in the request.
+	if send := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return strings.Contains(id, ",") }); len(send) > 0 {
+		queue = [][]string{send}
+	}
+	for n := 0; len(queue) > 0 && n < maxLookupRequests; n++ {
+		batch := queue[0]
+		var items []provider.Gif
+		err := s.Guard(p, func() (err error) {
+			items, err = pr.ByID(ctx, batch)
+			return err
+		})
+		var pe *provider.Error
+		switch {
+		case err == nil:
+			found.Items = append(found.Items, items...)
+		case ctx.Err() != nil:
+			return found, ctx.Err() // an empty answer would read as "all removed"
+		case p == provider.GIPHY && errors.As(err, &pe) && (pe.Status == 400 || pe.Status == 404):
+			if half := len(batch) / 2; half > 0 {
+				queue = append(queue, batch[:half], batch[half:])
+			}
+		case n == 0:
+			return found, err
+		default:
+			found.Unchecked = slices.Concat(queue...)
+			return found, nil
+		}
+		queue = queue[1:]
+	}
+	found.Unchecked = append(found.Unchecked, slices.Concat(queue...)...)
+	return found, nil
 }
 
 // BlockedErr is p's rate_limited error (with the seconds left, when known) while its budget is blocked, else nil.

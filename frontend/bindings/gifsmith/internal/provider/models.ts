@@ -58,6 +58,12 @@ export interface Gif {
      * GifURL is the GIF rendition used for link and Markdown when DownloadURL is not a GIF (Clips).
      */
     "gifUrl"?: string;
+
+    /**
+     * Query is the user's search text that found this GIF: the webview sends it with copy and paste,
+     * no provider fills it.
+     */
+    "query"?: string;
 }
 
 export enum ID {

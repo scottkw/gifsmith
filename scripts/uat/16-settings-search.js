@@ -34,7 +34,7 @@ await B.locator("text=Rating and language apply to GIPHY and Clips.").waitFor({ 
 await rating.selectOption("g");
 await B.waitForTimeout(300);
 
-// Go flushed GIPHY's cache and the panel marked its tabs stale: switching back to GIPHY refetches.
+// The panel marked its tabs stale: switching back to GIPHY refetches (Go keeps no GIPHY page).
 const titleStarts = (prefix, what) =>
   A.waitForFunction(`(document.querySelector('#tile-0')?.getAttribute('aria-label') || '').startsWith(${JSON.stringify(prefix)})`, null, { timeout: 5000 }).catch(
     async () => fail(what + ": first title is " + (await firstTitle())),

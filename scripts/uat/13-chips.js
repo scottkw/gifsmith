@@ -88,6 +88,8 @@ if (await row.count()) fail("Finer chips shown on GIPHY");
 await searchAndIdle("cats");
 await searchAndIdle("dogs");
 await clear();
+// Trending is fetched again (GIPHY is never cached): the old grid stays until it lands.
+await page.locator("header .spinner.busy").waitFor({ state: "detached", timeout: 10000 });
 await page.locator("#tile-0[aria-selected=true] img").waitFor({ timeout: 10000 });
 await row.waitFor({ timeout: 5000 });
 if (JSON.stringify(await chipTexts()) !== JSON.stringify(["dogs", "cats"])) fail("GIPHY chips " + JSON.stringify(await chipTexts()));

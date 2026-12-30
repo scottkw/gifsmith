@@ -1,6 +1,11 @@
-// Package library keeps Favorites, Recents and recent searches as JSON files in Dir. It stores
-// metadata only (URLs, title, dimensions, tags), never media bytes (D-09), and never makes a
-// provider request: no Wails import, no provider HTTP client.
+// Package library keeps Favorites, Recents and recent searches as JSON files in Dir: never media
+// bytes (D-09), and never a provider request (no Wails import, no provider HTTP client).
+//
+// What is stored depends on the provider. For GIPHY and Clips only the provider, the ID and the
+// time, plus in Recents the user's own search text: their titles and addresses are GIPHY's data,
+// which is not ours to keep, so they are looked up by ID when shown (GPHY-02). For Klipy and Finer
+// Gifs every field of the item, so their tiles need no request. favorites.json and recents.json are
+// version 2 (a version 1 file is converted, see convert.go); searches.json is version 1.
 package library
 
 import (
@@ -30,15 +35,17 @@ const (
 )
 
 var (
-	// ErrUnreadable: the file exists but could not be read, parsed or validated, or has an
-	// unknown version. Writes to it are refused until it reads cleanly again (Pitfall 11).
+	// ErrUnreadable: the file exists but could not be read, parsed, validated or converted, or has
+	// an unknown version. Writes to it are refused until it loads cleanly again (Pitfall 11).
 	ErrUnreadable = errors.New("library file unreadable")
 	ErrInvalid    = errors.New("invalid library item")
 )
 
 type Entry struct {
 	Gif provider.Gif `json:"gif"`
-	At  int64        `json:"at"` // unix ms: added (Favorites) or last used (Recents)
+	// Query is the search text that found a GIPHY or Clips recent: the item's only name on disk.
+	Query string `json:"query,omitempty"`
+	At    int64  `json:"at"` // unix ms: added (Favorites) or last used (Recents)
 }
 
 // Snapshot is everything the library tabs render. Lists are never nil; Unreadable names the
@@ -53,7 +60,7 @@ type Snapshot struct {
 	CanUndo bool `json:"canUndo"`
 }
 
-// listFile is favorites.json and recents.json, newest first.
+// listFile is favorites.json and recents.json as read, either version, newest first (onDisk writes).
 type listFile struct {
 	Version int     `json:"version"`
 	Items   []Entry `json:"items"`
@@ -62,10 +69,11 @@ type listFile struct {
 // list is one list file in memory. ok is false until the file read cleanly; until then every
 // access re-reads it and every write is refused.
 type list struct {
-	name  string
-	max   int
-	items []Entry
-	ok    bool
+	name   string
+	max    int
+	items  []Entry
+	ok     bool
+	pruned time.Time // when prune last ran
 }
 
 // Store is safe for concurrent use. Every mutation writes the new list first and swaps it into
@@ -83,6 +91,43 @@ type Store struct {
 
 func key(g provider.Gif) string { return string(g.Provider) + ":" + g.ID }
 
+// idOnly: of such an item only the provider and ID are kept (GPHY-02).
+func idOnly(p provider.ID) bool { return p == provider.GIPHY || p == provider.Clips }
+
+// kept is g as the lists hold it, save it and hand it out.
+func kept(g provider.Gif) provider.Gif {
+	if idOnly(g.Provider) {
+		return provider.Gif{Provider: g.Provider, ID: g.ID, IsClip: g.Provider == provider.Clips}
+	}
+	g.Query = "" // the search text belongs to the entry, never to a saved gif
+	return g
+}
+
+// onDisk is items as version 2 writes them. A GIPHY or Clips gif is written as its provider and ID
+// alone: provider.Gif would write empty title and address fields too.
+func onDisk(items []Entry) any {
+	type ref struct {
+		Provider provider.ID `json:"provider"`
+		ID       string      `json:"id"`
+	}
+	type entry struct {
+		Gif   any    `json:"gif"`
+		Query string `json:"query,omitempty"`
+		At    int64  `json:"at"`
+	}
+	out := make([]entry, len(items))
+	for i, e := range items {
+		out[i] = entry{Gif: e.Gif, Query: e.Query, At: e.At}
+		if idOnly(e.Gif.Provider) {
+			out[i].Gif = ref{e.Gif.Provider, e.Gif.ID}
+		}
+	}
+	return struct {
+		Version int     `json:"version"`
+		Items   []entry `json:"items"`
+	}{2, out}
+}
+
 // Validate checks a Gif before it is persisted (it may come from JS or a tampered file), so a
 // saved item can never later feed a disallowed URL to copy or open (T-03-21).
 func Validate(g provider.Gif, allow func(provider.ID, *url.URL) bool) error {
@@ -92,6 +137,9 @@ func Validate(g provider.Gif, allow func(provider.ID, *url.URL) bool) error {
 	}
 	if g.ID == "" || len(g.ID) > provider.MaxIDBytes {
 		return bad("id")
+	}
+	if idOnly(g.Provider) {
+		return nil // nothing else of it is kept; copy, paste and open check every address when they run
 	}
 	if utf8.RuneCountInString(g.Title) > provider.MaxTitleRunes {
 		return bad("title")
@@ -104,8 +152,7 @@ func Validate(g provider.Gif, allow func(provider.ID, *url.URL) bool) error {
 	if !allowed(g.PreviewURL) || !allowed(g.DownloadURL) || !optional(g.MediumURL) || !optional(g.GifURL) {
 		return bad("media url")
 	}
-	// staging.PageAllow's rule (that package pulls in provider HTTP): GIPHY and Clips only, on an allowed host.
-	if g.PageURL != "" && (g.Provider != provider.GIPHY && g.Provider != provider.Clips || !allowed(g.PageURL)) {
+	if g.PageURL != "" { // only GIPHY and Clips have page URLs (staging.PageAllow)
 		return bad("page url")
 	}
 	if g.SourceURL != "" {
@@ -122,39 +169,42 @@ func Validate(g provider.Gif, allow func(provider.ID, *url.URL) bool) error {
 	return nil
 }
 
-func (s *Store) now() int64 {
+func (s *Store) clock() time.Time {
 	if s.Now == nil {
-		return time.Now().UnixMilli()
+		return time.Now()
 	}
-	return s.Now().UnixMilli()
+	return s.Now()
 }
 
-// read decodes Dir/name.json into v. A missing file is (false, nil); any other failure is ErrUnreadable.
-func (s *Store) read(name string, v any) (bool, error) {
+func (s *Store) now() int64 { return s.clock().UnixMilli() }
+
+// read decodes Dir/name.json into v and returns its bytes. A missing file is (nil, nil); any other
+// failure is ErrUnreadable.
+func (s *Store) read(name string, v any) ([]byte, error) {
 	b, err := os.ReadFile(filepath.Join(s.Dir, name+".json"))
 	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
+		return nil, nil
 	}
 	if err == nil {
 		err = json.Unmarshal(b, v)
 	}
 	if err != nil {
 		log.Printf("library: read %s: %v", name, err)
-		return true, ErrUnreadable
+		return nil, ErrUnreadable
 	}
-	return true, nil
+	return b, nil
 }
 
 // load reads l's file unless it already read cleanly. Content that does not validate makes the
-// whole file unreadable: entries are never silently dropped.
+// whole file unreadable: entries are never silently dropped. A version 1 file is converted first.
 func (s *Store) load(l *list, name string, max int) (*list, error) {
 	if l.ok {
 		return l, nil
 	}
 	l.name, l.max = name, max
 	var f listFile
-	found, err := s.read(name, &f)
-	if err == nil && found {
+	b, err := s.read(name, &f)
+	if err == nil && b != nil {
 		if err = s.check(f); err != nil {
 			log.Printf("library: %s: %v", name, err)
 		}
@@ -162,12 +212,23 @@ func (s *Store) load(l *list, name string, max int) (*list, error) {
 	if err != nil {
 		return l, ErrUnreadable
 	}
+	for i := range f.Items {
+		f.Items[i].Gif = kept(f.Items[i].Gif)
+	}
+	if f.Version == 1 {
+		// ErrUnreadable, not the old entries and never an empty list: the panel says the list could
+		// not be loaded, changes are refused, and the next Snapshot tries again.
+		if err := s.convert(name, b, f.Items); err != nil {
+			log.Printf("library: convert %s: %v", name, err)
+			return l, ErrUnreadable
+		}
+	}
 	l.items, l.ok = f.Items, true
 	return l, nil
 }
 
 func (s *Store) check(f listFile) error {
-	if f.Version != 1 {
+	if f.Version != 1 && f.Version != 2 {
 		return fmt.Errorf("version %d", f.Version)
 	}
 	seen := map[string]bool{}
@@ -191,7 +252,7 @@ func (s *Store) write(l *list, items []Entry) error {
 	if len(items) > l.max {
 		items = items[:l.max]
 	}
-	if err := settings.WriteJSONAtomic(s.Dir, l.name+".json", listFile{Version: 1, Items: items}); err != nil {
+	if err := settings.WriteJSONAtomic(s.Dir, l.name+".json", onDisk(items)); err != nil {
 		return err
 	}
 	l.items = items
@@ -224,11 +285,14 @@ func (s *Store) Snapshot() Snapshot {
 	} else {
 		snap.Searches = maps.Clone(m)
 	}
+	s.prune(&s.fav)
+	s.prune(&s.rec)
 	snap.CanUndo = s.undo != nil
 	return snap
 }
 
-// Touch records a successful copy or paste: g moves to the top of Recents (no duplicates).
+// Touch records a successful copy or paste: g moves to the top of Recents (no duplicates). A GIPHY
+// or Clips entry takes g.Query, the search that found it, or else keeps the text it had.
 func (s *Store) Touch(g provider.Gif) error {
 	if err := Validate(g, s.Allow); err != nil {
 		return err
@@ -239,7 +303,15 @@ func (s *Store) Touch(g provider.Gif) error {
 	if err != nil {
 		return err
 	}
-	return s.write(l, append([]Entry{{Gif: g, At: s.now()}}, without(l.items, key(g))...))
+	e := Entry{Gif: kept(g), At: s.now()}
+	if idOnly(g.Provider) {
+		if q, ok := cleanQuery(g.Query); ok {
+			e.Query = q
+		} else if at := l.index(key(g)); at != nil {
+			e.Query = l.items[at[0]].Query
+		}
+	}
+	return s.write(l, append([]Entry{e}, without(l.items, key(g))...))
 }
 
 // SetFavorite adds g at the top of Favorites (a repeat is a no-op) or removes it (undoable).
@@ -264,7 +336,7 @@ func (s *Store) SetFavorite(g provider.Gif, on bool) error {
 	if at != nil {
 		return nil
 	}
-	return s.write(l, append([]Entry{{Gif: g, At: s.now()}}, l.items...))
+	return s.write(l, append([]Entry{{Gif: kept(g), At: s.now()}}, l.items...))
 }
 
 // RemoveRecent removes one Recents item (undoable); a missing item is a no-op.
@@ -390,8 +462,8 @@ func (s *Store) loadSearches() (map[string][]string, error) {
 		return s.srch, nil
 	}
 	var f searchFile
-	found, err := s.read("searches", &f)
-	if err == nil && found {
+	b, err := s.read("searches", &f)
+	if err == nil && b != nil {
 		if err = checkSearches(f); err != nil {
 			log.Printf("library: searches: %v", err)
 		}

@@ -70,7 +70,8 @@ func kindOf(err error) string {
 }
 
 // SaveKey verifies key with a real first-page trending call and stores it only if that succeeds.
-// The verified page seeds the trending cache, so verification costs no extra request.
+// Klipy's verified page seeds its trending cache, so verification costs no extra request. GIPHY's is
+// dropped (its API rules forbid caching), so the panel asks again.
 func (s *SettingsService) SaveKey(ctx context.Context, p, key string) error {
 	id, err := keyProvider(p)
 	if err != nil {
@@ -151,7 +152,8 @@ func keyProvider(p string) (provider.ID, error) {
 }
 
 // TestKey makes one uncached first-page trending call with the stored key, inside the 429 budget
-// (refused while blocked). Success seeds the trending cache; key_rejected marks the key rejected.
+// (refused while blocked). Success seeds Klipy's trending cache (GIPHY keeps no page); key_rejected
+// marks the key rejected.
 func (s *SettingsService) TestKey(ctx context.Context, p string) error {
 	id, err := keyProvider(p)
 	if err != nil {
@@ -173,6 +175,9 @@ func (s *SettingsService) TestKey(ctx context.Context, p string) error {
 		log.Printf("key test for %s: %s", id, kindOf(err))
 		if kindOf(err) == string(provider.KeyRejected) {
 			s.Keys.MarkRejected(id)
+			if id == provider.GIPHY {
+				s.Clips.Unprove()
+			}
 			s.emit("providers:changed")
 		}
 		return err

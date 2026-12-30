@@ -16,8 +16,10 @@ import (
 	"image/gif"
 	"net/http"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -41,6 +43,8 @@ func Handler(o Options) http.Handler {
 	mux.HandleFunc("GET /finer/search", func(w http.ResponseWriter, r *http.Request) { finerSearch(w, r, o) })
 	mux.HandleFunc("GET /giphy/v1/gifs/{kind}", func(w http.ResponseWriter, r *http.Request) { giphyGifs(w, r, o, false) })
 	mux.HandleFunc("GET /giphy/v1/clips/{kind}", func(w http.ResponseWriter, r *http.Request) { giphyGifs(w, r, o, true) })
+	mux.HandleFunc("GET /giphy/v1/gifs", giphyByID(o, false))
+	mux.HandleFunc("GET /giphy/v1/content", giphyByID(o, true))
 	mux.HandleFunc("GET /klipy/api/v1/{key}/gifs/{kind}", func(w http.ResponseWriter, r *http.Request) { klipyGifs(w, r, o) })
 	mux.HandleFunc("GET /media/{file}", media)
 	mux.HandleFunc("GET /github/repos/scottkw/gifsmith/releases/latest", func(w http.ResponseWriter, r *http.Request) { githubLatest(w, r, o) })
@@ -161,18 +165,7 @@ func giphyGifs(w http.ResponseWriter, r *http.Request, o Options, clips bool) {
 	}
 	q := r.URL.Query()
 	key := q.Get("api_key")
-	// "revoked" in q stands for a stored key the vendor no longer accepts (S13 UAT).
-	if key == "" || strings.HasPrefix(key, "bad") || hasWord(q.Get("q"), "revoked") {
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Retry-After", "0") // what the real host sends on 401
-		w.WriteHeader(http.StatusUnauthorized)
-		_, _ = fmt.Fprint(w, `{"data": [], "meta": {"status": 401, "msg": "Unauthorized", "response_id": ""}}`)
-		return
-	}
-	if clips && o.ClipsDenied {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusForbidden) // GIPHY does not document the unapproved-key status; 403 stands in
-		_, _ = fmt.Fprint(w, `{"data": [], "meta": {"status": 403, "msg": "Forbidden", "response_id": ""}}`)
+	if giphyRefused(w, o, key, q.Get("q"), clips) {
 		return
 	}
 	offset, _ := strconv.Atoi(q.Get("offset"))
@@ -188,27 +181,7 @@ func giphyGifs(w http.ResponseWriter, r *http.Request, o Options, clips bool) {
 	if hasWord(words, "empty") {
 		total = 0
 	}
-	type rendition struct {
-		URL    string `json:"url"`
-		Width  string `json:"width"` // strings, like the real wire format
-		Height string `json:"height"`
-		Size   string `json:"size"`
-	}
-	type item struct {
-		Type   string               `json:"type"`
-		ID     string               `json:"id"`
-		Slug   string               `json:"slug"`
-		Title  string               `json:"title"`
-		URL    string               `json:"url"`
-		Source string               `json:"source,omitempty"`
-		Images map[string]rendition `json:"images"`
-		Video  map[string]any       `json:"video,omitempty"`
-	}
 	media := "http://" + r.Host + "/media/"
-	originalSize := "5678"
-	if hasWord(words, "hugesize") { // over the 15 MB square crop limit
-		originalSize = "16000000"
-	}
 	// Non-default request parameters show in titles, so UAT can see what Go sent.
 	tag := ""
 	if r := q.Get("rating"); r != "" && r != "pg-13" {
@@ -217,32 +190,153 @@ func giphyGifs(w http.ResponseWriter, r *http.Request, o Options, clips bool) {
 	if l := q.Get("lang"); kind == "search" && l != "" && l != "en" {
 		tag += "[lang=" + l + "] "
 	}
-	data := []item{}
+	data := []giphyItem{}
 	for n := max(offset, 0) + 1; n <= total && len(data) < limit; n++ {
+		prefix := "giphy-"
 		if clips {
-			id := "clip-" + strconv.Itoa(n)
-			data = append(data, item{Type: "video", ID: id, Slug: "clip-" + id, Title: tag + "GIPHY clip " + strconv.Itoa(n), URL: "https://giphy.com/clips/clip-" + id, Images: map[string]rendition{
-				"fixed_width": {URL: media + id + "-200w.gif", Width: "200", Height: "112", Size: "1234"},
-				"original":    {URL: media + id + ".gif", Width: "480", Height: "270", Size: "4321"},
-			}, Video: map[string]any{"assets": clipAssets(media+id, hasWord(words, "no720"))}})
-			continue
+			prefix = "clip-"
 		}
-		id := "giphy-" + strconv.Itoa(n)
-		source := "" // odd items carry a source page, even ones none
-		if n%2 == 1 {
-			source = "https://example.org/source/" + id
-		}
-		data = append(data, item{Type: "gif", ID: id, Slug: "moment-" + id, Title: tag + "GIPHY moment " + strconv.Itoa(n), URL: "https://giphy.com/gifs/moment-" + id, Source: source, Images: map[string]rendition{
-			"fixed_width":  {URL: media + id + "-200w.gif", Width: "200", Height: "200", Size: "1234"},
-			"fixed_height": {URL: media + id + "-200h.gif", Width: "200", Height: "200", Size: "1234"},
-			"original":     {URL: media + id + ".gif", Width: "480", Height: "480", Size: originalSize},
-		}})
+		data = append(data, newGiphyItem(media, prefix+strconv.Itoa(n), n, tag, words, clips))
 	}
 	writeJSON(w, map[string]any{
 		"data":       data,
 		"pagination": map[string]int{"total_count": total, "count": len(data), "offset": offset},
 		"meta":       map[string]any{"status": 200, "msg": "OK", "response_id": "fixture"},
 	})
+}
+
+// giphyRefused writes GIPHY's answer to a key it does not accept, or to a Clips call by a key that is
+// not approved for Clips, and reports whether it did.
+func giphyRefused(w http.ResponseWriter, o Options, key, words string, clips bool) bool {
+	status, msg := http.StatusUnauthorized, "Unauthorized"
+	switch {
+	// "revoked" stands for a stored key the vendor no longer accepts (S13 UAT).
+	case key == "" || strings.HasPrefix(key, "bad") || hasWord(words, "revoked"):
+		w.Header().Set("Retry-After", "0") // what the real host sends on 401
+	case clips && o.ClipsDenied: // GIPHY does not document the unapproved-key status; 403 stands in
+		status, msg = http.StatusForbidden, "Forbidden"
+	default:
+		return false
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = fmt.Fprintf(w, `{"data": [], "meta": {"status": %d, "msg": "%s", "response_id": ""}}`, status, msg)
+	return true
+}
+
+type giphyRendition struct {
+	URL    string `json:"url"`
+	Width  string `json:"width"` // strings, like the real wire format
+	Height string `json:"height"`
+	Size   string `json:"size"`
+}
+
+type giphyItem struct {
+	Type   string                    `json:"type"`
+	ID     string                    `json:"id"`
+	Slug   string                    `json:"slug"`
+	Title  string                    `json:"title"`
+	URL    string                    `json:"url"`
+	Source string                    `json:"source,omitempty"`
+	Images map[string]giphyRendition `json:"images"`
+	Video  map[string]any            `json:"video,omitempty"`
+}
+
+// newGiphyItem is item n under id, the same for search, trending and the lookup by ID.
+func newGiphyItem(media, id string, n int, tag, words string, clips bool) giphyItem {
+	if clips {
+		return giphyItem{Type: "video", ID: id, Slug: "clip-" + id, Title: tag + "GIPHY clip " + strconv.Itoa(n), URL: "https://giphy.com/clips/clip-" + id, Images: map[string]giphyRendition{
+			"fixed_width": {URL: media + id + "-200w.gif", Width: "200", Height: "112", Size: "1234"},
+			"original":    {URL: media + id + ".gif", Width: "480", Height: "270", Size: "4321"},
+		}, Video: map[string]any{"assets": clipAssets(media+id, hasWord(words, "no720"))}}
+	}
+	originalSize := "5678"
+	if hasWord(words, "hugesize") { // over the 15 MB square crop limit
+		originalSize = "16000000"
+	}
+	source := "" // odd items carry a source page, even ones none
+	if n%2 == 1 {
+		source = "https://example.org/source/" + id
+	}
+	return giphyItem{Type: "gif", ID: id, Slug: "moment-" + id, Title: tag + "GIPHY moment " + strconv.Itoa(n), URL: "https://giphy.com/gifs/moment-" + id, Source: source, Images: map[string]giphyRendition{
+		"fixed_width":  {URL: media + id + "-200w.gif", Width: "200", Height: "200", Size: "1234"},
+		"fixed_height": {URL: media + id + "-200h.gif", Width: "200", Height: "200", Size: "1234"},
+		"original":     {URL: media + id + ".gif", Width: "480", Height: "480", Size: originalSize},
+	}}
+}
+
+// giphyByID serves /v1/gifs?ids= and, with clips, /v1/content?ids=. It knows giphy-N (clips: clip-N)
+// for any N from 1, plus flaky-N and slow-N, which load once their trouble is over, and answers in
+// reverse order. Any other ID (gone-1) is left out. Words in the IDs: null (a null element),
+// synthetic (200 with an empty response_id and no data), notfound (404 for the whole batch), flaky
+// (500 the first time an ID is asked for), and those of Scenario. It refuses a rating.
+func giphyByID(o Options, clips bool) http.HandlerFunc {
+	var asked sync.Map // flaky IDs that have had their 500
+	return func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		ids, key := q.Get("ids"), q.Get("api_key")
+		if giphyRefused(w, o, key, ids, clips) {
+			return
+		}
+		if q.Has("rating") { // a rating hides GIFs saved under another one
+			http.Error(w, "fakeapi: a lookup by ID must not send rating", http.StatusInternalServerError)
+			return
+		}
+		words := ids + " " + key
+		if Scenario(w, r, words, true, o) {
+			return
+		}
+		if hasWord(words, "notfound") {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = fmt.Fprint(w, `{"data": [], "meta": {"status": 404, "msg": "Not Found", "response_id": "fixture"}}`)
+			return
+		}
+		if hasWord(words, "synthetic") {
+			writeJSON(w, map[string]any{"data": []any{}, "meta": map[string]any{"status": 200, "msg": "OK", "response_id": ""}})
+			return
+		}
+		list, failed := strings.Split(ids, ","), false
+		for _, id := range list {
+			if hasWord(id, "flaky") {
+				_, seen := asked.LoadOrStore(id, true)
+				failed = failed || !seen
+			}
+		}
+		if failed {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		limit, err := strconv.Atoi(q.Get("limit"))
+		if err != nil || limit <= 0 {
+			limit = 25
+		}
+		own := "giphy"
+		if clips {
+			own = "clip"
+		}
+		media := "http://" + r.Host + "/media/"
+		data := []any{}
+		for _, id := range slices.Backward(list) {
+			if len(data) == limit {
+				break
+			}
+			if hasWord(id, "null") {
+				data = append(data, nil)
+				continue
+			}
+			kind, num, _ := strings.Cut(id, "-")
+			n, err := strconv.Atoi(num)
+			if err == nil && n >= 1 && (kind == own || kind == "flaky" || kind == "slow") {
+				data = append(data, newGiphyItem(media, id, n, "", words, clips))
+			}
+		}
+		writeJSON(w, map[string]any{
+			"data":       data,
+			"pagination": map[string]int{"total_count": len(data), "count": len(data), "offset": 0},
+			"meta":       map[string]any{"status": 200, "msg": "OK", "response_id": "fixture"},
+		})
+	}
 }
 
 // klipyGifs serves the native v1 search and trending routes (key in the path).

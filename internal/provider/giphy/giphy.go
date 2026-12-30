@@ -1,8 +1,9 @@
-// Package giphy is the GIPHY client: GIFs (api.giphy.com/v1/gifs) and, with Clips set, GIPHY Clips (/v1/clips).
+// Package giphy is the GIPHY client: GIFs (api.giphy.com/v1/gifs) and, with Clips set, GIPHY Clips (/v1/clips, /v1/content).
 package giphy
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -54,24 +55,29 @@ type rendition struct {
 }
 
 type response struct {
-	Data []struct {
-		ID     string `json:"id"`
-		Slug   string `json:"slug"`
-		Title  string `json:"title"`
-		URL    any    `json:"url"`    // page; display-only, so any type decodes
-		Source any    `json:"source"` // third-party page; display-only
-		Images struct {
-			FixedWidth  rendition `json:"fixed_width"`
-			FixedHeight rendition `json:"fixed_height"`
-			Original    rendition `json:"original"`
-		} `json:"images"`
-		Video struct {
-			Assets map[string]rendition `json:"assets"` // Clips: MP4 renditions keyed 360p, 720p, 4k, source, …
-		} `json:"video"`
-	} `json:"data"`
+	Data       []json.RawMessage `json:"data"` // decoded one by one (gif), so one odd item is its own problem
 	Pagination struct {
 		TotalCount flexInt `json:"total_count"` // not returned on every endpoint
 	} `json:"pagination"`
+	Meta struct {
+		ResponseID string `json:"response_id"`
+	} `json:"meta"`
+}
+
+type item struct {
+	ID     string `json:"id"`
+	Slug   string `json:"slug"`
+	Title  string `json:"title"`
+	URL    any    `json:"url"`    // page; display-only, so any type decodes
+	Source any    `json:"source"` // third-party page; display-only
+	Images struct {
+		FixedWidth  rendition `json:"fixed_width"`
+		FixedHeight rendition `json:"fixed_height"`
+		Original    rendition `json:"original"`
+	} `json:"images"`
+	Video struct {
+		Assets map[string]rendition `json:"assets"` // Clips: MP4 renditions keyed 360p, 720p, 4k, source, …
+	} `json:"video"`
 }
 
 func (c *Client) id() provider.ID {
@@ -157,6 +163,67 @@ func clipRendition(assets map[string]rendition) rendition {
 	return rendition{}
 }
 
+// gif maps one item of an answer; false when it cannot be decoded or lacks its preview or file URL.
+func (c *Client) gif(raw json.RawMessage) (provider.Gif, bool) {
+	var d item
+	if json.Unmarshal(raw, &d) != nil {
+		return provider.Gif{}, false
+	}
+	dl := d.Images.Original
+	if c.Clips {
+		dl = clipRendition(d.Video.Assets)
+	}
+	if d.Images.FixedWidth.URL == "" || dl.URL == "" {
+		return provider.Gif{}, false
+	}
+	title := d.Title
+	if title == "" {
+		title = d.Slug
+	}
+	g := provider.Gif{Provider: c.id(), ID: provider.ClampID(d.ID), Title: provider.ClampTitle(title), PreviewURL: d.Images.FixedWidth.URL, IsClip: c.Clips,
+		PageURL: pageURL(c.id(), d.URL), SourceURL: sourceURL(d.Source)}
+	g.DownloadURL, g.Width, g.Height = dl.URL, int(dl.Width), int(dl.Height)
+	if c.Clips {
+		g.GifURL = d.Images.Original.URL // D-18: links and Markdown use the GIF rendition, not the MP4
+	} else {
+		g.Size = int64(dl.Size) // Clips assets carry no size
+		g.MediumURL = d.Images.FixedHeight.URL
+	}
+	return g, true
+}
+
+// ByID looks up GIFs (GET /v1/gifs?ids=) or, with Clips set, Clips (GET /v1/content?ids=). The answer
+// holds what GIPHY returned complete, in GIPHY's order: match by ID, never by place. No rating is sent:
+// it would hide GIFs saved under another one.
+func (c *Client) ByID(ctx context.Context, ids []string) ([]provider.Gif, error) {
+	key, ok := c.Key()
+	if !ok || key == "" {
+		return nil, &provider.Error{Kind: provider.KeyMissing, Provider: c.id()}
+	}
+	path := "/v1/gifs"
+	if c.Clips {
+		path = "/v1/content"
+	}
+	v := url.Values{"api_key": {key}, "ids": {strings.Join(ids, ",")}, "limit": {strconv.Itoa(len(ids))}}
+	var r response
+	status, err := httpx.GetJSON(ctx, c.HTTP, c.id(), c.BaseURL+path+"?"+v.Encode(), &r)
+	if err != nil {
+		return nil, httpx.Remap(err, 401, 403)
+	}
+	// An empty response_id is GIPHY's "treat this as an error": read as an answer, it would show every
+	// GIF asked for as removed.
+	if r.Data == nil || r.Meta.ResponseID == "" {
+		return nil, c.bad(status)
+	}
+	items := make([]provider.Gif, 0, len(r.Data))
+	for _, raw := range r.Data {
+		if g, ok := c.gif(raw); ok {
+			items = append(items, g)
+		}
+	}
+	return items, nil
+}
+
 // get pages with an opaque cursor that is the decimal offset.
 func (c *Client) get(ctx context.Context, path string, v url.Values, cursor string, offsetCap int) (provider.Page, error) {
 	offset := 0
@@ -192,26 +259,10 @@ func (c *Client) get(ctx context.Context, path string, v url.Values, cursor stri
 		return provider.Page{}, c.bad(status)
 	}
 	items := make([]provider.Gif, 0, len(r.Data))
-	for _, d := range r.Data {
-		dl := d.Images.Original
-		if c.Clips {
-			dl = clipRendition(d.Video.Assets)
-		}
-		if d.Images.FixedWidth.URL == "" || dl.URL == "" {
+	for _, raw := range r.Data {
+		g, ok := c.gif(raw)
+		if !ok {
 			return provider.Page{}, c.bad(status) // a silently shorter page would hide the problem
-		}
-		title := d.Title
-		if title == "" {
-			title = d.Slug
-		}
-		g := provider.Gif{Provider: c.id(), ID: provider.ClampID(d.ID), Title: provider.ClampTitle(title), PreviewURL: d.Images.FixedWidth.URL, IsClip: c.Clips,
-			PageURL: pageURL(c.id(), d.URL), SourceURL: sourceURL(d.Source)}
-		g.DownloadURL, g.Width, g.Height = dl.URL, int(dl.Width), int(dl.Height)
-		if c.Clips {
-			g.GifURL = d.Images.Original.URL // D-18: links and Markdown use the GIF rendition, not the MP4
-		} else {
-			g.Size = int64(dl.Size) // Clips assets carry no size
-			g.MediumURL = d.Images.FixedHeight.URL
 		}
 		items = append(items, g)
 	}

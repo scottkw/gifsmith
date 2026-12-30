@@ -52,11 +52,12 @@ await tab(3, "Search KLIPY");
 await page.locator(".card input").waitFor({ timeout: 5000 });
 if (await note.count()) fail("note on a setup card");
 
-// 2. Both keys saved: the save and the Clips probe are counted; above 25 the note takes no space.
+// 2. Both keys saved: the save, the Clips probe and the panel's trending list are counted (Go keeps no
+// GIPHY page, so the list is asked for again); above 25 the note takes no space.
 await tab(1, "Search GIPHY");
 await saveKey("GIPHY");
 await page.waitForFunction("!document.querySelectorAll('[role=tab]')[1].hasAttribute('aria-disabled')", null, { timeout: 8000 });
-if ((await left()).giphy !== 38) fail("after saving the GIPHY key and its Clips probe: " + (await left()).giphy);
+if ((await left()).giphy !== 37) fail("after saving the GIPHY key, its Clips probe and the trending list: " + (await left()).giphy);
 if (await note.count()) fail("note above 25");
 await spendTo(26);
 if (await note.count()) fail("note at 26");
@@ -143,7 +144,11 @@ await tab(1, "Search GIPHY");
 await page.locator("#tile-0").waitFor({ timeout: 8000 });
 await input.press("Meta+Shift+F");
 await page.locator("#tile-0 .fav").waitFor({ timeout: 5000 });
+// Opening it asks GIPHY for the favorite's details: one more request, counted from what was read.
+const beforeFavorites = (await left()).giphy;
 await tab(5, "Search Favorites");
+await page.locator("#tile-0 img").waitFor({ timeout: 8000 });
+if ((await left()).giphy !== beforeFavorites - 1) fail(`opening Favorites cost ${beforeFavorites - (await left()).giphy} requests, want 1`);
 await shows(`about ${(await left()).giphy} left`);
 await input.fill("zzz");
 await page.locator("section.content", { hasText: "No matches" }).waitFor({ timeout: 3000 });
