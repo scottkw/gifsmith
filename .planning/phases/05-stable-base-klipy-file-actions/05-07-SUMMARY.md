@@ -1,7 +1,8 @@
 ---
 phase: 05-stable-base-klipy-file-actions
 plan: 07
-status: waiting-for-user
+status: complete
+requirements-completed: [RELS-08, FIXS-02, KLPY-01]
 ---
 
 # Plan 05-07: Regression and native session
@@ -56,6 +57,38 @@ status: waiting-for-user
 - PASS 22-panel-boot
 - PASS smoke
 
-## Task 2: native session
+## Task 2: native session (user, 2026-12-30, macOS 27.3.1, signed dev build)
 
-Waiting for the user.
+| Checklist | Result |
+|---|---|
+| 1-2 install | Pass. Signing needed the certificate's fingerprint: the keychain holds two with the same name (see 09-FINDINGS) |
+| 3-10 v1.0 checks | Pass. Accessibility was not asked for: the earlier grant still counts; paste worked |
+| 11-12 Klipy copy, paste | Pass. Notes shows every GIF still, also GIPHY ones; TextEdit animates them, so movement was checked there |
+| 13 Klipy square | Pass on a wide GIF |
+| 14 download, show in Finder | Pass after a fix: Cmd+R did nothing once the message was gone |
+| 15-20 open at login | Pass after a fix, see below |
+
+**Open at login, as seen:**
+- Gifsmith registers and shows as on in System Settings.
+- Switched off there, macOS also quits Gifsmith, 3 to 5 seconds later, even if it is switched on again meanwhile.
+- The next launch leaves it off (log: "autostart: switched off in System Settings, left alone"). This answers A1 and the ApplyStartup question.
+- Ticking the box then unticks it with the "macOS has this switched off" message; switching it on in System Settings ticks the box.
+
+**Not checked:** the - button in Login Items, and a real login after a restart.
+
+## Bugs found in the session and fixed at once
+
+The plan sends failures to gap closure; these were small and were fixed on the branch instead.
+
+| Commit | Bug |
+|---|---|
+| 1d36dd6 | Arrow keys in the action menu jumped back to the top when the list scrolled |
+| 3abb05e | Cmd+R showed the download only while its message was up |
+| 5d65b67 | After saving a GIPHY key the search box lost focus and Clips could empty (found by the regression) |
+| 1d02891 | Crash when macOS quit Gifsmith while a window was opening. Reproduced 10 of 10 before, 0 of 10 after |
+
+## Final regression on `e3c9dc2` (2026-12-30)
+
+- 41 browser UAT scripts and the smoke loop pass
+- Go tests with -race, vet with the server tag, golangci-lint, go mod tidy, frontend tests and svelte-check pass
+- Log check: no API key in `bin/install-dev.log`; no build artifact left modified
