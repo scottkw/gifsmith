@@ -6,7 +6,7 @@
   import { loginItemStatus, snapshot, type SettingsSnapshot } from '../lib/api';
   import AboutPane from './AboutPane.svelte';
   import DownloadsPane from './DownloadsPane.svelte';
-  import GeneralPane, { loginToggles, pendingReveal } from './GeneralPane.svelte';
+  import GeneralPane, { loginToggles, pendingReveal, watchVisible } from './GeneralPane.svelte';
   import HotkeysPane from './HotkeysPane.svelte';
   import KeysPane from './KeysPane.svelte';
   import SearchPane from './SearchPane.svelte';
@@ -61,11 +61,8 @@
       changes++;
       snap = e.data as SettingsSnapshot;
     });
-    const offShow = Events.On('settings:show', () => {
-      visible = true;
-      readFresh(snapshot, (v) => (snap = v));
-    });
-    const offHide = Events.On('settings:hide', () => (visible = false));
+    const offVisible = watchVisible((v) => (visible = v));
+    const offShow = Events.On('settings:show', () => readFresh(snapshot, (v) => (snap = v)));
     // The update alerts open Settings at General → Updates; a mounted General scrolls itself.
     const offReveal = Events.On('settings:reveal', () => {
       if (active !== 0) pendingReveal.updates = true;
@@ -73,8 +70,8 @@
     });
     return () => {
       offChanged();
+      offVisible();
       offShow();
-      offHide();
       offReveal();
     };
   });

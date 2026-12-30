@@ -1,14 +1,29 @@
 <script lang="ts" module>
+  import { Events } from '@wailsio/runtime';
+
   // Set by SettingsApp when settings:reveal arrives before this pane is mounted.
   export const pendingReveal = { updates: false };
   // Open at login clicks: how many have started and how many set calls are still running, so
   // SettingsApp can drop a status read that a click has overtaken.
   export const loginToggles = { started: 0, open: 0 };
+
+  // The one rule for both pollers here and in SettingsApp: Settings is on screen after
+  // settings:show and off it after settings:hide. ⌘H sends neither, only visibilitychange.
+  export function watchVisible(set: (visible: boolean) => void) {
+    const onDocument = () => set(!document.hidden);
+    document.addEventListener('visibilitychange', onDocument);
+    const offShow = Events.On('settings:show', () => set(true));
+    const offHide = Events.On('settings:hide', () => set(false));
+    return () => {
+      document.removeEventListener('visibilitychange', onDocument);
+      offShow();
+      offHide();
+    };
+  }
 </script>
 
 <script lang="ts">
   // General pane (UI-SPEC "General"): every change applies at once, no Save button.
-  import { Events } from '@wailsio/runtime';
   import { onMount, tick } from 'svelte';
   import {
     accessibilityStatus,
@@ -100,20 +115,16 @@
     });
     const offReveal = Events.On('settings:reveal', revealUpdates);
     if (pendingReveal.updates) revealUpdates();
-    const offShow = Events.On('settings:show', () => {
-      visible = true;
-      readAX();
-    });
-    const offHide = Events.On('settings:hide', () => {
-      visible = false;
-      stopAX();
+    const offVisible = watchVisible((v) => {
+      visible = v;
+      if (v) readAX();
+      else stopAX();
     });
     return () => {
       alive = false;
       offUpdate();
       offReveal();
-      offShow();
-      offHide();
+      offVisible();
       stopAX();
     };
   });
