@@ -375,6 +375,7 @@
     // IN-04: Clips just became enabled, so an error stored before (e.g. GIPHY offline at boot) is stale.
     // Only on enabled: clearing on 'unknown' would re-probe after every failed probe.
     if (clipsEnabled && clipsState !== before && states.clips.status === 'error') setResults('clips', null, null);
+    if (libTab) return; // the box holds the library's filter; switchTo starts Clips when it is shown
     // The Clips probe settled while Clips is on screen: its grid, or a new start for an unknown result.
     if (active === 'clips' && clipsEnabled) show('clips');
     else if (active === 'clips' && clipsState === 'unknown' && states.clips.status !== 'error') bootClips();

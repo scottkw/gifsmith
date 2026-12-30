@@ -106,6 +106,18 @@ await third();
 await release();
 await kept("a chip removal");
 
+// 2b. The key state changes on Favorites over the Clips tab: the filter text is not sent as a search.
+await tab(2, "Search GIPHY Clips");
+await page.locator("#tile-0 img").waitFor({ timeout: 8000 });
+await favorites();
+await input.fill("moment");
+await hold(SEARCH);
+await page.evaluate(`window._wails.dispatchWailsEvent({ name: "providers:changed" })`);
+await settle();
+eq(await page.evaluate("[window.uat.hold, !!window.uat.release]"), [SEARCH, false], "a filter sent as a Clips search");
+await hold(0);
+await input.fill("");
+
 // 3. A key check that passes on Favorites leaves the filter text.
 await tab(3, "Search KLIPY");
 await page.locator(".card input").fill("uat-key-123");
