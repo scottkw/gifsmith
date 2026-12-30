@@ -111,9 +111,9 @@ export function actionErrorText(kind: string, g: Gif, action: 'copy' | 'download
   if (kind === 'not_media') return `${providerName(g.provider)} sent something that isn't ${what}. Nothing was saved. Try another ${another}.`;
   if (action === 'download') {
     if (kind === 'folder_unwritable') return `Couldn't save to ${folder}. Check that the folder exists and that Gifsmith can write to it.`;
-    // Neither is fixed by retrying.
-    if (kind === 'too_large') return `This ${file} is too large to download (over 50 MB). Try another ${another}.`;
-    if (kind === 'not_allowed') return `This ${file}'s address isn't allowed. Nothing was saved. Try another ${another}.`;
+    // Neither is fixed by retrying. Both fit the panel footer (about 285 px at 12 px).
+    if (kind === 'too_large') return `Too large to download. Try another ${another}.`;
+    if (kind === 'not_allowed') return `This ${file} can't be downloaded. Try another.`;
     return `Couldn't download this ${file}. Check your connection, then try again.`;
   }
   if (kind === 'no_page' || kind === 'open_failed') return "Couldn't open the page in your browser.";
