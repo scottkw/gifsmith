@@ -26,13 +26,7 @@ await B.getByText("macOS couldn't register ⌃⌥⌘G. Try a different shortcut.
 
 const reset = B.getByRole("button", { name: "Reset to Default, Open Gifsmith shortcut" });
 if (await reset.isDisabled()) fail("Reset to Default is disabled while Open is unbound");
-await reset.click();
-await B.getByText("macOS couldn't register ⌃⌥⌘G. Try a different shortcut.").waitFor({ timeout: 5000 });
-if ((await open.innerText()).trim() !== "Not set") fail("after the refused reset Open shows " + (await open.innerText()));
-if (await reset.isDisabled()) fail("Reset to Default disabled after the refused retry");
-await saveScreenshot(await B.screenshot(), "gifsmith-17-hotkeys-open-unbound.png");
-
-// Keeps every bound call's request body, so a step can wait for the call it must make.
+// The refused retry renders the text already on screen, so wait for the call itself and its refusal.
 await B.evaluate(() => {
   const real = window.fetch.bind(window);
   window.calls = [];
@@ -40,9 +34,19 @@ await B.evaluate(() => {
     const body = String(init?.body);
     window.calls.push(body);
     if (window.failCall && body.includes(window.failCall)) return Promise.reject(new TypeError("offline"));
-    return real(url, init);
+    return real(url, init).then((res) => {
+      if (body.includes('["open","Cmd+Ctrl+Option+G"]')) window.retryRefused = !res.ok;
+      return res;
+    });
   };
 });
+await reset.click();
+await B.waitForFunction(() => window.retryRefused !== undefined, null, { timeout: 5000 });
+if (!(await B.evaluate(() => window.retryRefused))) fail("the retried default was not refused");
+await B.getByText("macOS couldn't register ⌃⌥⌘G. Try a different shortcut.").waitFor({ timeout: 5000 });
+if ((await open.innerText()).trim() !== "Not set") fail("after the refused reset Open shows " + (await open.innerText()));
+if (await reset.isDisabled()) fail("Reset to Default disabled after the refused retry");
+await saveScreenshot(await B.screenshot(), "gifsmith-17-hotkeys-open-unbound.png");
 
 // A pane switch that unmounts a recording field still resumes the hotkeys (no blur to rely on).
 const resumeID = await B.evaluate(async () => {
