@@ -291,7 +291,8 @@ func (s *Store) Snapshot() Snapshot {
 	return snap
 }
 
-// Touch records a successful copy or paste: g moves to the top of Recents (no duplicates).
+// Touch records a successful copy or paste: g moves to the top of Recents (no duplicates). A GIPHY
+// or Clips entry takes g.Query, the search that found it, or else keeps the text it had.
 func (s *Store) Touch(g provider.Gif) error {
 	if err := Validate(g, s.Allow); err != nil {
 		return err
@@ -302,7 +303,15 @@ func (s *Store) Touch(g provider.Gif) error {
 	if err != nil {
 		return err
 	}
-	return s.write(l, append([]Entry{{Gif: kept(g), At: s.now()}}, without(l.items, key(g))...))
+	e := Entry{Gif: kept(g), At: s.now()}
+	if idOnly(g.Provider) {
+		if q, ok := cleanQuery(g.Query); ok {
+			e.Query = q
+		} else if at := l.index(key(g)); at != nil {
+			e.Query = l.items[at[0]].Query
+		}
+	}
+	return s.write(l, append([]Entry{e}, without(l.items, key(g))...))
 }
 
 // SetFavorite adds g at the top of Favorites (a repeat is a no-op) or removes it (undoable).
