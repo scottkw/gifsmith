@@ -51,15 +51,14 @@ type Shell struct {
 func New(app *application.App, plat platform.Platform, trayIcon []byte) *Shell {
 	s := &Shell{app: app, plat: plat}
 	s.panel = app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name:            "panel",
-		Width:           PanelWidth,
-		Height:          PanelHeight,
-		URL:             "/",
-		Frameless:       true,
-		Hidden:          true,
-		DisableResize:   true,
-		HideOnEscape:    false, // the page owns Esc: clear the query first, then PanelService.Hide
-		HideOnFocusLost: true,
+		Name:          "panel",
+		Width:         PanelWidth,
+		Height:        PanelHeight,
+		URL:           "/",
+		Frameless:     true,
+		Hidden:        true,
+		DisableResize: true,
+		HideOnEscape:  false, // the page owns Esc: clear the query first, then PanelService.Hide
 		Mac: application.MacWindow{
 			WindowClass:      application.MacWindowClassPanel,
 			PanelPreferences: application.MacPanelPreferences{NonActivating: true},
@@ -72,6 +71,11 @@ func New(app *application.App, plat platform.Platform, trayIcon []byte) *Shell {
 	// not s.Hide: this runs inside a window callback and must not take s.mu.
 	s.panel.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		e.Cancel()
+		s.onMain(func() { s.panel.Hide() })
+	})
+
+	// Click-away hides. Not Wails' HideOnFocusLost: that skips onMain's quit check.
+	s.panel.OnWindowEvent(events.Common.WindowLostFocus, func(*application.WindowEvent) {
 		s.onMain(func() { s.panel.Hide() })
 	})
 
