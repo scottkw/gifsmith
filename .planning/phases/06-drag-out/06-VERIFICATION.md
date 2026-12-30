@@ -60,6 +60,10 @@ human_verification:
   - test: "Look at the drag image of a wide or tall GIF"
     expected: "Not stretched, longest side 96px"
     why_human: "Plan 06-04 backstop truth; the step is missing from the session sheet the user was given and no result is recorded. Not in the 09-FINDINGS carried list."
+audit_acknowledged:
+  milestone: v1.1
+  at: 2026-12-30
+  status: human_needed
 ---
 
 # Phase 6: Drag-Out Verification Report

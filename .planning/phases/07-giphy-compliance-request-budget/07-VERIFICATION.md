@@ -25,6 +25,10 @@ human_verification:
   - test: "Not in the Phase 9 list; add it to the release checklist, do not ask now. Cmd+5, Return on a GIPHY favorite, then Cmd+V in TextEdit"
     expected: "The GIF appears and moves"
     why_human: "The combined session had no step for it, so SESSION-RESULTS.md does not record it. Covered by headless scripts only"
+audit_acknowledged:
+  milestone: v1.1
+  at: 2026-12-30
+  status: human_needed
 ---
 
 # Phase 7: GIPHY Compliance & Request Budget Verification Report

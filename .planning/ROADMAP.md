@@ -22,10 +22,10 @@
 **Milestone Goal:** Get a GIF into any app by dragging it, find the right one faster, and clear the v1.0 leftovers.
 
 - [x] **Phase 5: Stable Base & Klipy File Actions** - Wails v3.2.0, the three known v1.0 bugs fixed, and Klipy GIFs copied, pasted, cropped and downloaded like GIPHY ones (completed 2026-12-30)
-- [ ] **Phase 6: Drag-Out** - Drag a GIF from the panel into another app, starting with a user-run go/no-go spike
-- [ ] **Phase 7: GIPHY Compliance & Request Budget** - GIPHY data is no longer cached or saved, existing favorites and recents are converted, and the user can see requests running low
-- [ ] **Phase 8: Preview, Suggestions & Menu Bar Recents** - Large preview on ⌘Y, past searches while typing, and recent GIFs one click away in the menu bar
-- [ ] **Phase 9: Cleanup & Release 1.1.0** - Every open v1.0 review finding closed, then a notarized 1.1.0 that 1.0.1 users can update to
+- [x] **Phase 6: Drag-Out** - Drag a GIF from the panel into another app, starting with a user-run go/no-go spike
+- [x] **Phase 7: GIPHY Compliance & Request Budget** - GIPHY data is no longer cached or saved, existing favorites and recents are converted, and the user can see requests running low
+- [x] **Phase 8: Preview, Suggestions & Menu Bar Recents** - Large preview on ⌘Y, past searches while typing, and recent GIFs one click away in the menu bar
+- [x] **Phase 9: Cleanup & Release 1.1.0** - Every open v1.0 review finding closed, then a notarized 1.1.0 that 1.0.1 users can update to
 
 **Why this order:**
 - The Wails upgrade and the cancelled-search fix come first, so the drag spike runs on the final framework version and the UAT scripts can be trusted.
@@ -92,10 +92,10 @@ Plans:
   5. A GIF copied before a drag still pastes afterwards. An accepted drop appears in Recents, and the dropped file's name follows "hide file names".
 **Plans**: 4 plans
 
-- [ ] 06-01-PLAN.md — One drag end to end, spike removed (wave 1)
-- [ ] 06-02-PLAN.md — Takeover, stale presses and panel guards in Go (wave 2)
-- [ ] 06-03-PLAN.md — Progress, texts and gesture rules in the page (wave 2)
-- [ ] 06-04-PLAN.md — Full checks and the user's session (wave 3)
+- [x] 06-01-PLAN.md — One drag end to end, spike removed (wave 1)
+- [x] 06-02-PLAN.md — Takeover, stale presses and panel guards in Go (wave 2)
+- [x] 06-03-PLAN.md — Progress, texts and gesture rules in the page (wave 2)
+- [x] 06-04-PLAN.md — Full checks and the user's session (wave 3)
 
 **UI hint**: yes
 
@@ -137,7 +137,7 @@ Plans:
 
 **Wave 4** *(blocked on Wave 3 completion)*
 
-- [ ] 07-06-PLAN.md — Full regression, then the user's backup, copy test and native session
+- [x] 07-06-PLAN.md — Full regression, then the user's backup, copy test and native session
 **UI hint**: yes
 
 **Native checks by the user**: Some. The user runs the conversion on their own library and checks GIPHY favorites with their real key. The rest can be verified in the browser.
@@ -182,7 +182,7 @@ Plans:
 
 **Wave 5** *(after 07-06; Phase 6 for the drag step)*
 
-- [ ] 08-07-PLAN.md — Full regression, then the user's session, about 10 minutes
+- [x] 08-07-PLAN.md — Full regression, then the user's session, about 10 minutes
 
 **UI hint**: yes
 
@@ -228,7 +228,7 @@ Plans:
 | 3. Action Pipeline & Library | v1.0 | 8/8 | Complete | 2026-10-18 |
 | 4. Settings, Shell Polish & Release | v1.0 | 8/8 | Complete | 2026-10-20 |
 | 5. Stable Base & Klipy File Actions | v1.1 | 7/7 | Complete    | 2026-12-30 |
-| 6. Drag-Out | v1.1 | 0/TBD | Not started | - |
-| 7. GIPHY Compliance & Request Budget | v1.1 | 0/TBD | Not started | - |
-| 8. Preview, Suggestions & Menu Bar Recents | v1.1 | 0/TBD | Not started | - |
-| 9. Cleanup & Release 1.1.0 | v1.1 | 0/TBD | Not started | - |
+| 6. Drag-Out | v1.1 | 4/4 | Complete | 2026-12-30 |
+| 7. GIPHY Compliance & Request Budget | v1.1 | 6/6 | Complete | 2026-12-30 |
+| 8. Preview, Suggestions & Menu Bar Recents | v1.1 | 7/7 | Complete | 2026-12-30 |
+| 9. Cleanup & Release 1.1.0 | v1.1 | 1/1 | Complete | 2026-12-30 |

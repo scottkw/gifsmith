@@ -44,6 +44,10 @@ human_verification:
   - test: "A Clip in WebKit (step 12): open a Clip preview in the test build in Safari, or in the app."
     expected: "Plays by itself, muted and looped."
     why_human: "Tests ran in headless Chromium only; WebKit autoplay rules differ. NOT on the Phase 9 checklist in 09-FINDINGS.md."
+audit_acknowledged:
+  milestone: v1.1
+  at: 2026-12-30
+  status: human_needed
 ---
 
 # Phase 8: Preview, Suggestions & Menu Bar Recents Verification Report
