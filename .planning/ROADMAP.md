@@ -113,7 +113,25 @@ Plans:
   3. After updating from 1.0.1, the user finds every favorite and recent still there, in the same order. For GIPHY and Clips, the files on disk hold only IDs and Gifsmith's own data.
   4. Favorites and Recents fetch GIPHY details when needed, up to 100 GIFs per request, and every action then works as before. GIPHY and Clips responses are not reused beyond the results on screen. Klipy and Finer Gifs entries still show without any requests.
   5. When details can't be fetched (offline, rate limited or removed by GIPHY), the user sees a placeholder with the reason and can retry or remove the entry. Nothing is deleted automatically.
-**Plans**: TBD
+**Plans:** 6 plans
+Plans:
+**Wave 1**
+
+- [ ] 07-01-PLAN.md — Request counter, the panel note and the Settings estimate, and the wasted requests removed
+- [ ] 07-02-PLAN.md — Placeholder building blocks and the user's GIPHY check script
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] 07-03-PLAN.md — No GIPHY caching in Go, lookup by ID, Clips re-check state
+
+**Wave 3** *(blocked on Wave 2 completion; merge 07-04 before 07-05)*
+
+- [ ] 07-04-PLAN.md — Favorites and Recents load from GIPHY, placeholders, filter, 10-minute refetch
+- [ ] 07-05-PLAN.md — Library files with IDs only, conversion with a 30-day backup, search text on recents
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [ ] 07-06-PLAN.md — Full regression, then the user's backup, copy test and native session
 **UI hint**: yes
 
 **Native checks by the user**: Some. The user runs the conversion on their own library and checks GIPHY favorites with their real key. The rest can be verified in the browser.
