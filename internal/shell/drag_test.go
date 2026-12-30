@@ -148,6 +148,9 @@ func TestDragKeepsThePanel(t *testing.T) {
 			if hidden(s) != before {
 				t.Errorf("%s: the panel was shown or hidden during the drag", tc.name)
 			}
+			if !tc.noImage { // the pointer has left the panel
+				s.panel.Hide()
+			}
 		}
 		press := f.Press()
 		end, err := s.Drag("x.gif", press)

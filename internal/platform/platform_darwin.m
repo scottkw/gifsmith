@@ -372,9 +372,11 @@ int gsDragStart(void *nsWindow, const char *cpath, int press, void **drag) {
         NSImage *image = firstFrame(path);
         // The source is never released: AppKit may message it after we gave up on it.
         GSDragSource *src = [[GSDragSource alloc] init];
-        src->panel = [(NSWindow *)nsWindow retain];
         src->done = dispatch_semaphore_create(0);
         onMain(^{ @autoreleasepool {
+            // The app may have quit and freed the panel since the caller read its pointer.
+            if ([NSApp.windows indexOfObjectIdenticalTo:(id)nsWindow] == NSNotFound) return;
+            src->panel = [(NSWindow *)nsWindow retain];
             @try {
                 code = startSession(src, path, image, press);
             } @catch (NSException *e) {
