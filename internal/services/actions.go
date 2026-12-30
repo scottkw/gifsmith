@@ -50,7 +50,11 @@ type ActionService struct {
 	Recents      interface{ Touch(provider.Gif) error }
 	busy         sync.Mutex // one action at a time: no racing pasteboard writes, no double ⌘V
 	lastDownload string     // the file Show in Finder reveals; guarded by busy
-	latest       atomic.Uint64
+	// latest numbers the clipboard requests: each of the six copy and paste methods takes a number once
+	// it has busy, and each menu bar click takes one (RecentCopier). A menu copy whose number is no
+	// longer the latest writes nothing. Requests are counted, not finished writes: the order in which
+	// the user asked decides, not the order in which downloads end.
+	latest atomic.Uint64
 }
 
 // stage downloads g and puts its file URL on the pasteboard. Older
@@ -93,15 +97,41 @@ func (a *ActionService) Copy(ctx context.Context, g provider.Gif) (Result, error
 		return Result{}, ErrBusy
 	}
 	defer a.busy.Unlock()
-	if err := a.stage(ctx, g); err != nil {
+	a.latest.Add(1)
+	if err := a.copyFile(ctx, g); err != nil {
 		return Result{}, err
 	}
-	log.Printf("copy: staged and copied")
-	a.recent(g, "copy")
 	if g.IsClip {
 		return Result{Copied: true, Message: "Copied MP4 — press ⌘V to paste"}, nil
 	}
 	return Result{Copied: true, Message: "Copied — press ⌘V to paste"}, nil
+}
+
+// copyFile is what Copy does once it has busy, which the caller holds: stage and record.
+func (a *ActionService) copyFile(ctx context.Context, g provider.Gif) error {
+	if err := a.stage(ctx, g); err != nil {
+		return err
+	}
+	log.Printf("copy: staged and copied")
+	a.recent(g, "copy")
+	return nil
+}
+
+// errOvertaken: a later copy or paste was asked for, so this one writes nothing.
+var errOvertaken = errors.New("overtaken by a later request")
+
+// copyLatest is Copy for the request numbered n, taken when it was asked for (a menu bar click,
+// before its lookup). The number is compared with busy held, so no panel action can start between
+// the comparison and the write. Unexported: ActionService is bound to the webview.
+func (a *ActionService) copyLatest(ctx context.Context, g provider.Gif, n uint64) error {
+	if !a.busy.TryLock() {
+		return ErrBusy
+	}
+	defer a.busy.Unlock()
+	if a.latest.Load() != n {
+		return errOvertaken
+	}
+	return a.copyFile(ctx, g)
 }
 
 // Paste copies the GIF, hides the panel and posts one ⌘V to the previous app.
@@ -111,6 +141,7 @@ func (a *ActionService) Paste(ctx context.Context, g provider.Gif) (Result, erro
 		return Result{}, ErrBusy
 	}
 	defer a.busy.Unlock()
+	a.latest.Add(1)
 	msg := "Pasted GIF"
 	if g.IsClip {
 		msg = "Pasted MP4"
@@ -179,6 +210,7 @@ func (a *ActionService) CopyText(ctx context.Context, g provider.Gif, kind strin
 		return Result{}, ErrBusy
 	}
 	defer a.busy.Unlock()
+	a.latest.Add(1)
 	if err := a.putText(g, kind); err != nil {
 		return Result{}, err
 	}
@@ -194,6 +226,7 @@ func (a *ActionService) PasteText(ctx context.Context, g provider.Gif, kind stri
 		return Result{}, ErrBusy
 	}
 	defer a.busy.Unlock()
+	a.latest.Add(1)
 	msg, ok := pastedText[kind]
 	if !ok {
 		return Result{}, actionErr("not_allowed")
@@ -418,6 +451,7 @@ func (a *ActionService) CopySquare(ctx context.Context, g provider.Gif) (Result,
 		return Result{}, ErrBusy
 	}
 	defer a.busy.Unlock()
+	a.latest.Add(1)
 	if err := a.stageSquare(ctx, g); err != nil {
 		return Result{}, err
 	}
@@ -592,6 +626,7 @@ func (a *ActionService) PasteSquare(ctx context.Context, g provider.Gif) (Result
 		return Result{}, ErrBusy
 	}
 	defer a.busy.Unlock()
+	a.latest.Add(1)
 	r, err := a.paste(func() error { return a.stageSquare(ctx, g) }, "Pasted square GIF")
 	a.recentIf(r, g, "paste square")
 	return r, err

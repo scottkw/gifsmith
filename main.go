@@ -179,6 +179,14 @@ func main() {
 	settingsSvc.ApplyTheme = sh.ApplyTheme
 	updates.OnAvailable = sh.SetUpdate
 	updates.RevealFunc = sh.RevealUpdates
+	// A click on a row of the menu bar Recents. A failure shows the panel, then tells the page which
+	// entry failed and why (Wails keeps the order of the two events).
+	copier := &services.RecentCopier{Snapshot: lib.Snapshot, Details: gifs.Details, Actions: actions, Status: sh.TrayText,
+		Fail: func(e services.RecentCopyError) {
+			sh.Show()
+			app.Event.Emit("panel:copy-error", e)
+		}}
+	sh.OnRecent = func(key string) { copier.Copy(app.Context(), key) }
 	// The stored theme drives native appearance and window backgrounds before any window shows.
 	// Hotkeys register once the app runs, so an OS rejection comes back to Start instead of the error handler.
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
