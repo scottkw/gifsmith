@@ -136,3 +136,10 @@ test('routeKey maps Cmd+Y (no Shift) to preview, never inside a composition', ()
   assert.equal(key('y', { metaKey: true, isComposing: true }), 'none');
   assert.equal(key('y', { metaKey: true, keyCode: 229 }), 'none');
 });
+
+test('routeKey maps Cmd+P (no Shift) to play', () => {
+  assert.equal(key('p', { metaKey: true }), 'play');
+  assert.equal(key('P', { metaKey: true }), 'play');
+  assert.equal(key('p', { metaKey: true, shiftKey: true }), 'none');
+  assert.equal(key('p'), 'none');
+});

@@ -6,6 +6,7 @@ package fakeapi
 import (
 	"bytes"
 	"crypto/sha256"
+	_ "embed" // the MP4 fixture
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -382,11 +383,13 @@ func Scenario(w http.ResponseWriter, r *http.Request, q string, firstPage bool, 
 	return false
 }
 
-// mp4 is the smallest file the MP4 magic check accepts: one ftyp box (isom, minor 0x200, isom mp41).
-var mp4 = []byte("\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isommp41")
+// mp4 is a 2-second H.264 clip with a tone, so UAT can see it play and check that it is muted.
+//
+//go:embed clip.mp4
+var mp4 []byte
 
 // media serves a tiny 2-frame animated GIF whose colour is derived from the file name, or for
-// .mp4 names the ftyp fixture. Names starting "broken" answer 500; "html" an HTML page with 200.
+// .mp4 names the clip fixture, with byte ranges (WebKit asks for them). Names starting "broken" answer 500; "html" an HTML page with 200.
 // GIFs are 32x32; names starting "wide" are 48x32 and "tall" 32x48 (square crop fixtures).
 func media(w http.ResponseWriter, r *http.Request) {
 	file := r.PathValue("file")
@@ -407,7 +410,7 @@ func media(w http.ResponseWriter, r *http.Request) {
 	}
 	if ext == ".mp4" {
 		w.Header().Set("Content-Type", "video/mp4")
-		_, _ = w.Write(mp4)
+		http.ServeContent(w, r, file, time.Time{}, bytes.NewReader(mp4))
 		return
 	}
 	h := fnv.New32a()

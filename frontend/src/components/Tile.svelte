@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Gif } from '../lib/api';
   import type { Placeholder } from '../lib/errors';
+  import { firstFrame } from '../lib/firstFrame';
 
   let {
     gif,
@@ -39,40 +40,6 @@
       ? `GIF ${n}, ${provider}, ${placeholder.loading ? 'loading' : placeholder.label.join(', ')}`
       : (gif.title || `GIF ${index + 1}`) + (provider ? `, ${provider}` : ''),
   );
-
-  // Draws src's first frame once, scaled like object-fit: contain, then drops the Image so nothing
-  // keeps decoding. The URL is the provider's, unaltered (results carry no still rendition).
-  // Cross-origin drawing only taints the canvas; nothing reads it back.
-  function firstFrame(canvas: HTMLCanvasElement, src: string) {
-    let img: HTMLImageElement | null = null;
-    const draw = (s: string) => {
-      if (img) img.onload = img.onerror = null;
-      const im = (img = new Image());
-      im.onload = () => {
-        img = null;
-        const r = window.devicePixelRatio || 1;
-        const w = (canvas.width = Math.round(canvas.clientWidth * r));
-        const h = (canvas.height = Math.round(canvas.clientHeight * r));
-        const k = Math.min(w / im.naturalWidth, h / im.naturalHeight);
-        const dw = im.naturalWidth * k;
-        const dh = im.naturalHeight * k;
-        canvas.getContext('2d')?.drawImage(im, (w - dw) / 2, (h - dh) / 2, dw, dh);
-      };
-      im.onerror = () => {
-        img = null;
-        brokenSrc = s;
-      };
-      im.src = s;
-    };
-    draw(src);
-    return {
-      update: draw,
-      destroy() {
-        if (img) img.onload = img.onerror = null;
-        img = null;
-      },
-    };
-  }
 </script>
 
 <!-- Keyboard selection goes through the combobox input (aria-activedescendant), never tile focus. -->
@@ -110,7 +77,7 @@
       <path d="M8 4.75v3.75M8 11h.01" />
     </svg>
   {:else if still}
-    <canvas use:firstFrame={gif.previewUrl} aria-hidden="true"></canvas>
+    <canvas use:firstFrame={{ src: gif.previewUrl, failed: (s) => (brokenSrc = s) }} aria-hidden="true"></canvas>
   {:else}
     <img
       src={gif.previewUrl}

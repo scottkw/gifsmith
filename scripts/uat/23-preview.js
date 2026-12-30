@@ -512,7 +512,7 @@ same(
 same(await page.locator("[aria-label=Preview] .badge").textContent(), "MP4", "MP4 badge");
 r = await rect(page.locator("[aria-label=Preview] .badge"));
 same([r[0], r[1]], [12, 12], "MP4 badge corner");
-// The fixture MP4 has no frames: give the element a real clip, so "stops playing" means something.
+// A clip made in the page stands in for the video, so this does not depend on the fixture's codec.
 const playReal = () =>
   page.evaluate(`(async () => {
     const v = (window.uat.video = document.querySelector('[aria-label=Preview] video'));

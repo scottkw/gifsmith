@@ -17,6 +17,7 @@
     pagingNote = "Couldn't load more.",
     pagingRetry = true,
     reduced = false,
+    covered = false,
     onselect,
     oncopy,
     onmenu,
@@ -33,6 +34,7 @@
     pagingNote?: string; // E6, or E2 while a 429 window is open (S9a)
     pagingRetry?: boolean; // false while the provider is still blocked
     reduced?: boolean; // prefers-reduced-motion: only the selected tile animates
+    covered?: boolean; // under the preview: with Reduce Motion the selected tile is a still too
     onselect: (i: number) => void;
     oncopy: (i: number) => void;
     onmenu: (i: number) => void;
@@ -87,7 +89,7 @@
                 gif={g}
                 index={i}
                 selected={i === selected}
-                still={!animates(i, selected, reduced)}
+                still={!animates(i, covered ? -1 : selected, reduced)}
                 {overlay}
                 favorite={favorites.has(`${g.provider}:${g.id}`)}
                 {onselect}

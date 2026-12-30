@@ -18,6 +18,7 @@
     favorites,
     badges,
     reduced = false,
+    covered = false,
     placeholders,
     positions,
     pending,
@@ -34,6 +35,7 @@
     favorites: Set<string>; // provider:id keys
     badges: boolean; // favorite badges (not on the Favorites tab)
     reduced?: boolean; // prefers-reduced-motion: only the selected tile animates
+    covered?: boolean; // under the preview: with Reduce Motion the selected tile is a still too
     placeholders?: Map<string, Placeholder>; // provider:id keys
     positions?: Map<string, number>; // provider:id -> 1-based place in the whole list
     pending?: Set<string>; // provider ids whose header reads Searching…
@@ -94,7 +96,7 @@
                 gif={g}
                 index={i}
                 selected={i === selected}
-                still={!animates(i, selected, reduced)}
+                still={!animates(i, covered ? -1 : selected, reduced)}
                 {overlay}
                 provider={sections[row.section].label}
                 favorite={badges && favorites.has(key)}

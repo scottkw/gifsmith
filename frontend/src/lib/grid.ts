@@ -25,6 +25,7 @@ export type KeyAction =
   | 'undo'
   | 'details'
   | 'preview'
+  | 'play'
   | 'settings'
   | 'none';
 
@@ -78,6 +79,8 @@ export function routeKey(e: {
   if (e.metaKey && e.shiftKey && e.key.toLowerCase() === 'f') return 'favorite';
   if (e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'i') return 'details';
   if (e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'y') return 'preview';
+  // Always captured, so ⌘P never opens a print dialog; it plays only in the preview under Reduce Motion.
+  if (e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'p') return 'play';
   if (e.metaKey && !e.shiftKey && e.key === ',') return 'settings';
   // App captures ⌘⌫ and ⌘Z only when they act (a library item, a visible Undo toast); otherwise
   // they stay native text editing and undo in the search input.
