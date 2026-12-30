@@ -43,7 +43,8 @@ const undoToast = (text) => page.locator("footer .center", { hasText: text }).lo
 await page.keyboard.press("Meta+5");
 await placeholder("Search Favorites");
 await content.filter({ hasText: "No favorites yet" }).waitFor({ timeout: 5000 });
-if (!(await content.innerText()).includes("Press ⌘⇧F on any GIF to save it here.")) fail("Favorites empty body");
+const emptyBody = "Press ⌘⇧F on any GIF to save it here. GIPHY and Clips favorites are loaded from GIPHY when you view them.";
+if (!(await content.innerText()).includes(emptyBody)) fail("Favorites empty body: " + (await content.innerText()));
 if ((await page.locator("footer .attribution").innerText()).trim() || (await page.locator("footer .attribution img").count()))
   fail("attribution shown with no items");
 if (!(await page.locator("[role=tab]", { hasText: "Favorites" }).locator("svg[aria-hidden=true]").count())) fail("no star on Favorites");

@@ -14,12 +14,15 @@ const errors = [];
 
 // $Call.ByID numbers from frontend/bindings.
 const DETAILS = 1694078136;
+const SEARCH = 3209641698;
+// ActionService Copy, CopySquare, CopyText, Paste, PasteSquare, PasteText.
+const COPIES = [1012912345, 4162051114, 1904424890, 1552752055, 3482571520, 228149936];
 const SERVICES = "/bindings/gifsmith/internal/services/index.ts";
 
 const PATCH = `(() => {
   const real = window.fetch;
   const clock = Date.now;
-  const uat = (window.uat = { skew: 0, fail: null, hold: false, held: [], asked: [], calls: [], strip: false, ...(window.uatPreset || {}) });
+  const uat = (window.uat = { skew: 0, fail: null, hold: false, held: [], asked: [], calls: [], copied: [], holdSearch: false, strip: false, ...(window.uatPreset || {}) });
   Date.now = () => clock() + uat.skew;
   const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
   // What 07-05's Go hands out for a saved GIPHY or Clips entry: provider, id and isClip.
@@ -31,6 +34,8 @@ const PATCH = `(() => {
     const body = JSON.parse(init.body).args;
     const id = body?.methodID;
     uat.calls.push(id);
+    if (${JSON.stringify(COPIES)}.includes(id)) uat.copied.push([id, body.args[0].query ?? ""]);
+    if (id === ${SEARCH} && uat.holdSearch) await new Promise((resolve) => uat.held.push(resolve));
     if (id === ${DETAILS}) {
       const [p, ids] = body.args;
       uat.asked.push([p, ids]);
@@ -392,7 +397,7 @@ const setPref = (name, value) => page.evaluate(([s, n, v]) => import(s).then((m)
 await setPref("gridSearch", "small");
 await load(() => page.reload({ waitUntil: "commit" }), { hold: true });
 await recentsTab();
-await page.waitForFunction("getComputedStyle(document.querySelector('#grid .tiles')).gridTemplateColumns.split(' ').length === 5", null, { timeout: 5000 });
+await page.waitForFunction("!!document.querySelector('#grid .tiles') && getComputedStyle(document.querySelector('#grid .tiles')).gridTemplateColumns.split(' ').length === 5", null, { timeout: 5000 });
 const kinds = [];
 const measure = async (what) => {
   const bad = await page.evaluate(() =>
@@ -537,6 +542,75 @@ await later({ kind: "network" });
 await input.fill("zzz");
 await settle();
 eq(await tiles.count(), 3, "failed entries under a filter");
+
+console.log("part 12");
+// 12. A copy of a search result carries the search that found it ([Menu name]); a copy from
+// trending, Favorites or Recents carries none. Seen in the page's own calls.
+await finer();
+await seed("favorites", ["giphy-1"]);
+await seed("recents", ["giphy-2"]);
+await load(() => page.reload({ waitUntil: "commit" }));
+await tab(1, "Search GIPHY");
+await page.locator("#tile-0 img").waitFor({ timeout: 8000 });
+const [COPY, SQUARE, TEXT, PASTE, PASTE_SQUARE, PASTE_TEXT] = COPIES;
+// Runs every copy and paste on the selected tile and returns [call, search text] for each.
+const everyCopy = async () => {
+  await page.evaluate("window.uat.copied.length = 0");
+  const done = async (n) => {
+    await page.waitForFunction(`window.uat.copied.length === ${n}`, null, { timeout: 5000 }).catch(() => fail(`copy ${n} was not called`));
+    await page.waitForFunction("!document.querySelector('#grid .overlay')", null, { timeout: 8000 });
+    await page.waitForTimeout(150);
+  };
+  const fromMenu = async (row) => {
+    await input.press("Meta+k");
+    await menu.waitFor({ timeout: 2000 });
+    await menu.locator("[role=option]", { hasText: row }).first().click();
+  };
+  const runs = [
+    () => input.press("Enter"),
+    () => input.press("Meta+Enter"),
+    () => input.press("Meta+Shift+C"),
+    () => input.press("Meta+Shift+M"),
+    () => fromMenu("Copy Square GIF"),
+    () => fromMenu("Paste Square GIF"),
+    () => fromMenu("Paste Link"),
+    () => fromMenu("Paste Markdown"),
+  ];
+  for (let i = 0; i < runs.length; i++) {
+    await runs[i]();
+    await done(i + 1);
+  }
+  return page.evaluate("window.uat.copied");
+};
+const all = (query) => [COPY, PASTE, TEXT, TEXT, SQUARE, PASTE_SQUARE, PASTE_TEXT, PASTE_TEXT].map((id) => [id, query]);
+eq(await everyCopy(), all(""), "trending copies");
+await input.fill(" office ");
+await settle();
+await page.locator("#tile-0 img").waitFor({ timeout: 8000 });
+eq(await everyCopy(), all("office"), "search copies");
+// While a new search is loading, the old tiles still belong to the old search.
+await page.evaluate("window.uat.holdSearch = true");
+await input.fill("cats");
+await page.waitForFunction("window.uat.held.length === 1", null, { timeout: 5000 });
+await page.evaluate("window.uat.copied.length = 0");
+await input.press("Enter");
+await page.waitForFunction("window.uat.copied.length === 1", null, { timeout: 5000 });
+eq(await page.evaluate("window.uat.copied"), [[COPY, "office"]], "copy of an old tile during a new search");
+await page.evaluate("window.uat.holdSearch = false; window.uat.held.splice(0).forEach((r) => r())");
+await input.fill("");
+for (const [open, name] of [
+  [favorites, "Favorites"],
+  [recentsTab, "Recents"],
+]) {
+  await open();
+  await input.fill("moment"); // a library filter is not a search
+  await page.locator("#tile-0 img").waitFor({ timeout: 8000 });
+  await page.evaluate("window.uat.copied.length = 0");
+  await input.press("Enter");
+  await page.waitForFunction("window.uat.copied.length === 1", null, { timeout: 5000 });
+  eq(await page.evaluate("window.uat.copied"), [[COPY, ""]], name + " copy");
+  await input.fill("");
+}
 
 if (errors.length) fail("page errors: " + errors.join("; "));
 console.log("UAT OK");

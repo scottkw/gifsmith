@@ -50,7 +50,7 @@
   } from './lib/api';
   import { updateToastText } from './lib/update';
   import { panelNote, type BudgetKey } from './lib/budget';
-  import { actionErrorText, downloadedText, errorState, libraryErrorText, pagingMessage, placeholderFor, providerName, revokedMessage, type Placeholder } from './lib/errors';
+  import { actionErrorText, clipsSpentText, downloadedText, errorState, libraryErrorText, pagingMessage, placeholderFor, providerName, revokedMessage, type Placeholder } from './lib/errors';
   import { buildActions, ON_PLACEHOLDER, type ActionId, type ActionRow } from './lib/actions';
   import { begin, fail, forget, isOld, land, needsLookup, onShow, resolve, toAsk, toRetry, type Details } from './lib/details';
   import { move, nearEnd, routeKey } from './lib/grid';
@@ -90,6 +90,7 @@
   type PState = {
     status: Status;
     q: string; // query of the last first-page request; '' = trending (S7 copy, Try Again)
+    itemsQ: string; // query the items answer, older than q while the next first page loads
     items: Gif[];
     next: string; // provider cursor; "" = no more pages
     seq: number; // bumped on every result-set replacement, so a late page is dropped, not appended
@@ -105,6 +106,7 @@
   const fresh = (): PState => ({
     status: 'idle',
     q: '',
+    itemsQ: '',
     items: [],
     next: '',
     seq: 0,
@@ -266,7 +268,14 @@
   const cardMessage = $derived(cur.err?.kind === 'key_rejected' ? revokedMessage(slot.keyLabel!) : '');
   let setup = $state<SetupCard>();
   // Error copy comes only from errors.ts rows, never from the caught error's text.
-  const errView = $derived(cur.status === 'error' && cur.err ? errorState(cur.err, now, cur.errAt) : null);
+  // 02 IN-08: with the one Clips re-check used up, its error offers nothing that cannot work. The GIPHY
+  // request before the check keeps its own error (provider giphy), and a rate limit uses nothing up.
+  const clipsSpent = $derived(!!statuses?.clips?.clipsSpent);
+  const errView = $derived.by(() => {
+    const view = cur.status === 'error' && cur.err ? errorState(cur.err, now, cur.errAt) : null;
+    const spent = active === 'clips' && clipsSpent && cur.err?.provider === 'clips' && cur.err.kind !== 'rate_limited';
+    return view && spent ? { ...view, body: clipsSpentText, tryAgain: false } : view;
+  });
   const pageView = $derived(
     cur.paging === 'error' && cur.pageErr
       ? { note: pagingMessage(cur.pageErr, now, cur.pageErrAt), state: errorState(cur.pageErr, now, cur.pageErrAt) }
@@ -385,6 +394,10 @@
       if ((await checkClips()) === 'enabled') await refreshProviders();
     } catch (e) {
       if (mine !== s.seq) return;
+      // Read first, so the error knows whether the re-check is used up; a new key may land meanwhile.
+      const list = await fetchProviders().catch(() => null);
+      if (mine !== s.seq) return;
+      if (list) statuses = byId(list);
       s.status = 'error';
       s.err = providerError(e) ?? { kind: 'http', provider: 'clips' };
       now = s.errAt = Date.now();
@@ -499,10 +512,12 @@
     s.status = 'idle';
     s.err = null;
     const g = states.giphy;
-    if (g.stale || !g.items.length) await runFirst('giphy', ''); // never rejects: it holds its error
+    // With the re-check used up Go only repeats its stored answer: no GIPHY request before it.
+    const spent = clipsSpent;
+    if (!spent && (g.stale || !g.items.length)) await runFirst('giphy', ''); // never rejects: it holds its error
     if (starting === mine) starting = -1;
     if (mine !== s.seq || active !== 'clips' || clipsEnabled) return;
-    if (g.status !== 'error') return recheckClips();
+    if (spent || g.status !== 'error') return recheckClips();
     // No probe will run: show GIPHY's error here (a rejected key gets the Go to GIPHY message).
     s.status = 'error';
     s.err = g.err;
@@ -708,7 +723,7 @@
     cancel(`page:${p}`);
     s.seq++;
     s.items = page?.items ?? [];
-    if (page) s.at = Date.now();
+    if (page) [s.at, s.itemsQ] = [Date.now(), s.q];
     s.next = page?.next ?? '';
     s.more = more;
     s.paging = page && !s.next ? 'end' : 'idle';
@@ -1050,7 +1065,7 @@
     copying = true;
     // Copying from a searched provider grid saves that search (D-13); trending and library filters never do.
     const p = active;
-    const searched = libTab ? '' : states[p].q;
+    const searched = libTab ? '' : states[p].itemsQ;
     const busy = () => {
       overlay = true;
       setStatus(crop ? 'Cropping…' : 'Copying…');
@@ -1058,7 +1073,7 @@
     const busyTimer = crop ? setTimeout(busy, CROP_BUSY_MS) : undefined;
     if (!crop) busy();
     try {
-      const r = await call(g);
+      const r = await call({ ...g, query: searched }); // Go keeps it with a recent (07-05)
       if (searched) saveSearch(p, searched).then(() => refreshLibrary(), noop);
       if (!pasteIt) {
         setStatus(r.message, 'success');
@@ -1215,7 +1230,7 @@
         {:else if !library[libTab].length && libTab === 'favorites'}
           <StateMessage
             heading="No favorites yet"
-            body="Press ⌘⇧F on any GIF to save it here. Favorites open instantly, even offline or when a provider's request limit is reached."
+            body="Press ⌘⇧F on any GIF to save it here. GIPHY and Clips favorites are loaded from GIPHY when you view them."
           />
         {:else if !library[libTab].length}
           <StateMessage heading="No recent GIFs" body="GIFs you copy or paste show up here, newest first." />
