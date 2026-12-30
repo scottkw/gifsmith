@@ -381,3 +381,42 @@ func TestDragLogsNoContent(t *testing.T) {
 		}
 	}
 }
+
+// The turn a drag holds keeps a failed menu bar copy, which shows the panel, waiting.
+func TestDragHoldsTheTurn(t *testing.T) {
+	ctx := context.Background()
+	r := newMenuRig(t)
+	bad := r.item(provider.FinerGifs, "broken-1", "Broken pick")
+	if err := r.lib.Touch(bad); err != nil {
+		t.Fatal(err)
+	}
+	running := newGate(t)
+	r.s.DragStaging = &staging.Store{Dir: t.TempDir(), HTTP: r.s.Staging.HTTP, Allow: r.s.Staging.Allow}
+	r.s.StartDrag = func(string, int) (string, error) {
+		running.reached <- struct{}{}
+		<-running.open
+		return platform.DragDropped, nil
+	}
+	answer := drag(r.s, r.item(provider.FinerGifs, "dl-1", "Drag pick"))
+	await(t, running.reached, "the drag")
+
+	click := r.click("finergifs:broken-1")
+	r.waiting()
+	if _, err := r.s.Copy(ctx, r.item(provider.FinerGifs, "dl-2", "Copy pick")); !errors.Is(err, ErrBusy) {
+		t.Errorf("Copy during a drag: %v, want busy", err)
+	}
+	r.mu.Lock()
+	shown := slices.Clone(r.shown)
+	r.mu.Unlock()
+	if len(shown) != 0 {
+		t.Errorf("the panel was shown on %q during the drag", shown)
+	}
+	running.release()
+	if d := result(t, answer, "the drag"); d != (dragged{end: platform.DragDropped}) {
+		t.Errorf("Drag = %+v", d)
+	}
+	await(t, click, "the click")
+	if !slices.Equal(r.shown, []string{"recents"}) || len(r.fails) != 1 {
+		t.Errorf("after the drag: shown %q, reports %+v", r.shown, r.fails)
+	}
+}
