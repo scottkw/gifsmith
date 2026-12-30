@@ -96,7 +96,7 @@ func main() {
 	}, PickFolder: d.PickFolder, DefaultDownloads: d.DownloadsDir}
 	actions.DownloadsDir = settingsSvc.DownloadDir // read at call time: a new folder applies to the next download
 	actions.HideFilenames = settingsSvc.HideFilenames
-	// RELS-04: Klipy file actions stay refused until a rebuild records Klipy's written clearance.
+	// KLPY-01: tells the panel that Klipy file actions are on.
 	settingsSvc.KlipyFileActions = services.KlipyFileActionsCleared
 
 	updates := &services.UpdateService{

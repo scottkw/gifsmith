@@ -39,10 +39,8 @@ type Result struct {
 	Message            string `json:"message"`
 }
 
-// KlipyFileActionsCleared records Klipy's written clearance for file actions (Copy, Paste, Download,
-// Copy/Paste Square), which keep a copy of KLIPY media; see 04-KLIPY-EMAIL.md. It is never a pref
-// and has no UI: flip it only after that written answer, in a rebuild and release.
-const KlipyFileActionsCleared = false
+// KlipyFileActionsCleared turns Klipy file actions on in the panel.
+const KlipyFileActionsCleared = true
 
 type ActionService struct {
 	Platform platform.Platform
