@@ -3,7 +3,7 @@
 // Headless only: keys go to the page in the dev-browser Chromium, never to the desktop. The
 // server build saves into bin/uat-downloads (never ~/Downloads) and runs platform.Fake, so
 // nothing reaches Finder. ⌘S downloads and keeps the panel as it was, the toast offers Show in
-// Finder (click or ⌘R) for 5 s, ⌘R never reloads the page, and HTML media shows F3.
+// Finder (click or ⌘R) for 5 s, ⌘R still does it afterwards and never reloads the page, and HTML media shows F3.
 const page = await browser.newPage();
 const fail = (msg) => {
   throw new Error("UAT FAIL: " + msg);
@@ -72,11 +72,22 @@ await download();
 await input.press("ArrowLeft");
 await gone("ArrowLeft");
 
-// After 5 s the toast is gone and ⌘R does nothing.
+// After 5 s the toast is gone; ⌘R still shows the last download, and the footer stays as it is.
 await download();
 await page.waitForTimeout(5300);
 await gone("5 s expiry");
+// Counts the calls to ActionService.ShowDownload (its bound id).
+await page.evaluate(`(() => {
+  const f = window.fetch;
+  window.shown = 0;
+  window.fetch = async (url, init) => {
+    const r = await f(url, init);
+    if (r.ok && String(init?.body).includes("1579908481")) window.shown++;
+    return r;
+  };
+})()`);
 await input.press("Meta+r");
+await page.waitForFunction("window.shown === 1", null, { timeout: 3000 });
 await page.waitForTimeout(300);
 await notReloaded("⌘R with no toast");
 if ((await center.innerText()).trim() !== "Office moment 1") fail(`⌘R with no toast changed the footer: ${await center.innerText()}`);
