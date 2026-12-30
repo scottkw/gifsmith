@@ -51,7 +51,7 @@
   import { move, nearEnd, routeKey } from './lib/grid';
   import { flatItems, moveSectioned, sections } from './lib/library';
   import { placeInDetails, placeMenu } from './lib/popover';
-  import { colsFor, shortLabel, skeletonCount, tileHeight } from './lib/prefs';
+  import { actionFor, colsFor, shortLabel, skeletonCount, tileHeight } from './lib/prefs';
   import { CHIP_MAX, SAVE_IDLE_MS, chipsVisible, shouldSave } from './lib/searches';
   import { applyTheme } from './lib/theme';
   import { CLIPS_ACCESS_MAILTO, LIBRARY_TABS, SLOTS, libraryTab, slotById, type LibraryId, type SlotId } from './lib/providers';
@@ -117,8 +117,6 @@
   let params = untrack(() => paramsOf(initial));
   // The latest settings, with the ↵/⌘↵ choices.
   let prefs = $state(untrack(() => initial));
-  const primary = $derived(prefs.primaryAction as ActionId);
-  const secondary = $derived(prefs.secondaryAction as ActionId);
   let settingsEvents = 0; // settings:changed count, so a slower snapshot read never overwrites a newer one
   function onSettings(s: SettingsSnapshot) {
     prefs = s;
@@ -182,6 +180,9 @@
   const favKeys = $derived(new Set(library?.favorites.map((e) => keyOf(e.gif)) ?? []));
   // What the selection indexes: the library's flat item list, or the provider grid.
   const items = $derived(libTab ? libItems : cur.items);
+  // What ↵ and ⌘↵ run on the selected item.
+  const primary = $derived(actionFor(prefs.primaryAction as ActionId, 'copy', items[selected]));
+  const secondary = $derived(actionFor(prefs.secondaryAction as ActionId, 'paste', items[selected]));
   const libName = $derived(libTab ? libraryTab(libTab).label : '');
   const detail = $derived(detailsOpen ? items[selected] : undefined);
 
@@ -242,9 +243,14 @@
   });
 
   const byId = (list: ProviderStatus[]) => Object.fromEntries(list.map((p) => [p.id, p]));
+  // One retry: without statuses the panel stays blank (02 IN-06).
+  // shortcut: a bridge that fails twice still leaves it blank; add a message with Try Again if that is ever seen.
+  const fetchProviders = () => providers().catch(providers);
   async function refreshProviders() {
     const before = clipsState;
-    statuses = byId(await providers());
+    const list = await fetchProviders().catch(() => null);
+    if (!list) return; // keep what is shown; the next providers:changed reads again
+    statuses = byId(list);
     // IN-04: Clips just became enabled, so an error stored before (e.g. GIPHY offline at boot) is stale.
     // Only on enabled: clearing on 'unknown' would re-probe after every failed probe.
     if (clipsEnabled && clipsState !== before && states.clips.status === 'error') setResults('clips', null, null);
@@ -255,21 +261,25 @@
 
   // Choosing Clips while its result is unknown re-probes once (S2 skeleton meanwhile);
   // a repeat failure shows that error for "GIPHY Clips". Enabled loads via refreshProviders.
-  let rechecking = false;
+  // 02 IN-04: a saved key replaces the result set (seq), so an older call's answer is for the old key:
+  // it is dropped and does not hold up the new key's re-check.
+  let rechecking = -1; // the seq of the re-check in flight
   async function recheckClips() {
-    if (rechecking) return;
-    rechecking = true;
     const s = states.clips;
+    const mine = s.seq;
+    if (rechecking === mine) return;
+    rechecking = mine;
     s.status = 'idle';
     s.err = null;
     try {
       if ((await checkClips()) === 'enabled') await refreshProviders();
     } catch (e) {
+      if (mine !== s.seq) return;
       s.status = 'error';
       s.err = providerError(e) ?? { kind: 'http', provider: 'clips' };
       now = s.errAt = Date.now();
     } finally {
-      rechecking = false;
+      if (rechecking === mine) rechecking = -1;
     }
   }
 
@@ -296,7 +306,6 @@
         input.select();
       }
     });
-    Events.On('panel:status', (e) => setStatus(String(e.data)));
     Events.On('providers:changed', refreshProviders);
     Events.On('settings:changed', (e) => {
       settingsEvents++;
@@ -316,7 +325,7 @@
       if (wasVisible && libTab === tab) hide();
       else switchLib(tab);
     });
-    const [list, last] = await Promise.all([providers(), lastProvider()]);
+    const [list, last] = await Promise.all([fetchProviders(), lastProvider().catch(() => '')]); // '' = GIPHY
     const st = byId(list);
     // Persisted slot; first run (or Clips without a GIPHY key) opens on GIPHY. Set with statuses in one step.
     active = SLOTS.some((s) => s.id === last) && !(last === 'clips' && !st.giphy?.configured) ? (last as SlotId) : 'giphy';
@@ -358,12 +367,13 @@
   // did not start a probe; refreshProviders shows Clips when the probe lands.
   async function bootClips() {
     const s = states.clips;
+    const mine = s.seq;
     s.status = 'idle';
     s.err = null;
     try {
       await trending('giphy', '');
     } catch (e) {
-      if (active !== 'clips' || clipsEnabled) return;
+      if (mine !== s.seq || active !== 'clips' || clipsEnabled) return;
       // No probe will run: show GIPHY's error here (a rejected key gets the Go to GIPHY message).
       s.status = 'error';
       s.err = providerError(e) ?? { kind: 'http', provider: 'giphy' };
@@ -600,16 +610,20 @@
 
   // Every routed key is preventDefault-ed: arrows must not move the caret, and an Esc the page
   // lets through would reach the native panel's cancelOperation.
-  // ⌘⌫ and ⌘Z are the exception: they are captured only when they act (a library item is selected;
-  // an Undo toast is visible), so otherwise they stay native editing and undo in the input (Pitfall 10).
+  // ⌘⌫ and ⌘Z are the exception: they are captured only when they act (a library item is selected
+  // and nothing is left of the caret; an Undo toast is visible), so otherwise they stay native editing
+  // and undo in the input (Pitfall 10).
   function onKeydown(e: KeyboardEvent) {
     const a = routeKey(e);
     // A printable key closes Details and goes on to the input as usual.
     if (detail && a === 'none' && e.key.length === 1 && !e.metaKey && !e.ctrlKey) detailsOpen = false;
     if (a === 'none') return;
     if (chip >= 0 && chipKey(a)) return e.preventDefault();
-    if (a === 'remove' && !(libTab && items[selected])) return;
-    if (a === 'undo' && !undoVisible()) return;
+    // 03 IN-02: ⌘⌫ acts only with the caret at the start of the focused field (the search input or the
+    // menu filter), and ⌘Z from the menu filter only while it is empty; otherwise both edit the text.
+    const field = e.target as HTMLInputElement;
+    if (a === 'remove' && !(libTab && items[selected] && field.selectionStart === 0 && field.selectionEnd === 0)) return;
+    if (a === 'undo' && !(undoVisible() && (field === input || !field.value))) return;
     e.preventDefault();
     switch (a) {
       case 'left':

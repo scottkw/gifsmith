@@ -2,7 +2,8 @@
 //   bash scripts/smoke-browser-loop.sh --uat scripts/uat/18-default-actions.js
 // Headless only, against the -tags server build (platform.Fake: nothing reaches the pasteboard).
 // Page A is the panel, page B the Settings window's page. ↵/⌘↵ run the actions chosen in General;
-// choosing the other key's action swaps them, on Klipy as anywhere else (KLPY-01). Fixture key only.
+// choosing the other key's action swaps them, on Klipy as anywhere else (KLPY-01); a Clip with nothing
+// to link falls back to the file actions (04 IN-F10). Fixture keys only.
 const fail = (msg) => {
   throw new Error("UAT FAIL: " + msg);
 };
@@ -96,6 +97,50 @@ if (await A.locator("#tile-0 .overlay").count()) fail("overlay left after the er
 await B.getByRole("tab", { name: "Downloads", exact: true }).click();
 await B.getByRole("heading", { name: "Downloads" }).waitFor({ timeout: 3000 });
 if ((await B.locator("[role=tabpanel]").innerText()).includes("Klipy")) fail("Downloads still mentions Klipy");
+
+// A Clip with no GIF URL has nothing to link: ↵ and ⌘↵ fall back to the file actions on it, and the
+// chosen text actions stay on the clip beside it (04 IN-F10). The first Clips result loses its URL.
+await B.getByRole("tab", { name: "General", exact: true }).click();
+await B.getByRole("heading", { name: "General" }).waitFor({ timeout: 3000 });
+await primary.selectOption("copyLink");
+await secondary.selectOption("pasteMarkdown");
+await A.bringToFront();
+await A.reload(); // the footer still offers Automatic Paste from the Klipy paste
+await A.locator("section.content[aria-busy=false]").waitFor({ timeout: 10000 });
+await A.keyboard.press("Meta+1");
+await field.waitFor({ timeout: 5000 });
+await field.fill("uat-key-123");
+await field.press("Enter");
+await A.waitForFunction("!document.querySelectorAll('[role=tab]')[1].hasAttribute('aria-disabled')", null, { timeout: 5000 });
+await A.evaluate(`(() => {
+  const real = window.fetch.bind(window);
+  window.fetch = async (u, o) => {
+    const res = await real(u, o);
+    if (!String(o?.body ?? "").includes('"methodID":1523759459,"args":["clips"')) return res;
+    const page = await res.json();
+    page.items[0].gifUrl = "";
+    return new Response(JSON.stringify(page), { headers: { "Content-Type": "application/json" } });
+  };
+})()`);
+await A.keyboard.press("Meta+2");
+await A.locator("#tile-1 img").waitFor({ timeout: 10000 });
+await A.locator("#tile-0[aria-selected=true]").waitFor({ timeout: 2000 });
+if ((await hintText()) !== "↵ Copy ⌘↵ Paste ⌘K Actions") fail("hints on a Clip with no GIF URL: " + (await hintText()));
+await input.press("Meta+k");
+await dialog.waitFor({ timeout: 2000 });
+const rows = (await dialog.locator("[role=option]").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
+if (rows[0] !== "Copy MP4 ↵" || rows[1] !== "Paste MP4 ⌘↵") fail("menu on a Clip with no GIF URL: " + rows.join(","));
+await dialog.locator("input[role=combobox]").press("Escape");
+await dialog.waitFor({ state: "detached", timeout: 2000 });
+await input.press("ArrowRight");
+if ((await hintText()) !== "↵ Copy Link ⌘↵ Paste Markdown ⌘K Actions") fail("hints on a Clip with a GIF: " + (await hintText()));
+await input.press("ArrowLeft");
+await input.press("Enter");
+await toast("Copied MP4");
+await input.press("ArrowRight");
+await input.press("ArrowLeft");
+await input.press("Meta+Enter");
+await toast("press ⌘V to paste", "");
 
 if (errors.length) fail("page error: " + errors[0]);
 console.log("UAT OK");
