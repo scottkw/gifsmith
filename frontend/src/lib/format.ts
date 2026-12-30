@@ -26,5 +26,5 @@ export function tagsSummary(tags?: string[] | null): string {
 }
 
 export function providerLine(gif: Gif, favorited: boolean): string {
-  return providerName(gif.provider) + (gif.isClip ? ' · MP4' : '') + (favorited ? ' · In Favorites' : '');
+  return providerName(gif.provider) + (gif.isClip ? ' · MP4' : '') + (gif.ad ? ' · Ad' : '') + (favorited ? ' · In Favorites' : '');
 }

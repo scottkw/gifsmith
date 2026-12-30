@@ -162,6 +162,7 @@ await details.waitFor({ state: "detached", timeout: 2000 });
 const only = (n) => page.waitForFunction((want) => document.querySelectorAll(".tile").length === want, n, { timeout: 5000 });
 await page.keyboard.press("Meta+5");
 await placeholder("Search Favorites");
+await input.fill(""); // the searched query carries over as a title filter
 await only(1);
 await labelled("Favorites", [["Klipy moment 3, Klipy, ad", AD]]);
 

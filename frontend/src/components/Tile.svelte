@@ -75,6 +75,7 @@
   aria-label={(gif.title || `GIF ${index + 1}`) +
     (provider ? `, ${provider}` : '') +
     (gif.isClip ? ', MP4' : '') +
+    (gif.ad ? ', ad' : '') +
     (favorite ? ', favorite' : '')}
   onclick={() => onselect(index)}
   ondblclick={() => oncopy(index)}
@@ -101,6 +102,9 @@
   {/if}
   {#if gif.isClip}
     <span class="badge" aria-hidden="true">MP4</span>
+  {/if}
+  {#if gif.ad}
+    <span class="badge" aria-hidden="true">Ad</span>
   {/if}
   {#if favorite}
     <span class="fav" aria-hidden="true">

@@ -42,6 +42,9 @@
     {#if gif.isClip}
       <span class="badge" aria-hidden="true">MP4</span>
     {/if}
+    {#if gif.ad}
+      <span class="badge" aria-hidden="true">Ad</span>
+    {/if}
   </div>
   <div class="meta">
     <h2 title={title}>{title}</h2>
