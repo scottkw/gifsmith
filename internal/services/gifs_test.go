@@ -205,16 +205,26 @@ func TestDetailsRejectedKey(t *testing.T) {
 	}
 }
 
-// A refused Clips lookup is about Clips approval: the GIPHY key is not marked, and nothing is split.
+// One dead Clip among saved ones: the others load, and the key is not called unapproved.
+func TestDetailsOneDeadClip(t *testing.T) {
+	f := storedKey(t, "", "uat-key-123")
+	got, err := f.gifs.Details(context.Background(), "clips", []string{"notfound-1", "clip-2"})
+	if err != nil || len(foundByID(t, got)) != 1 || len(got.Unchecked) != 0 {
+		t.Errorf("Details = %+v, %v; want clip-2 found, notfound-1 in neither", got, err)
+	}
+}
+
+// A refused Clips lookup is about Clips approval: the GIPHY key is not marked.
 func TestDetailsClipsRefused(t *testing.T) {
 	for _, tc := range []struct {
 		name, key, id string
 		denied        bool
 		status        int
+		requests      int32
 	}{
-		{"401", "bad-key-123", "clip-1", false, 401},
-		{"403", "uat-key-123", "clip-1", true, 403},
-		{"404", "uat-key-123", "notfound-1", false, 404},
+		{"401", "bad-key-123", "clip-1", false, 401, 1},
+		{"403", "uat-key-123", "clip-1", true, 403, 1},
+		{"404", "uat-key-123", "notfound-1", false, 404, 3}, // the batch, then each ID
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var hits atomic.Int32
@@ -225,13 +235,13 @@ func TestDetailsClipsRefused(t *testing.T) {
 			}))
 			t.Cleanup(srv.Close)
 			f := storedKey(t, srv.URL, tc.key)
-			_, err := f.gifs.Details(context.Background(), "clips", []string{tc.id, "clip-2"})
+			_, err := f.gifs.Details(context.Background(), "clips", []string{tc.id, "notfound-2"})
 			wantProviderErr(t, err, provider.ClipsDisabled, provider.Clips, tc.status)
 			if f.svc.Keys.Rejected(provider.GIPHY) {
 				t.Error("a refused Clips lookup marked the GIPHY key rejected")
 			}
-			if hits.Load() != 1 || f.probes.Load() != 0 {
-				t.Errorf("%d requests, %d probes; want 1 and 0", hits.Load(), f.probes.Load())
+			if hits.Load() != tc.requests || f.probes.Load() != 0 {
+				t.Errorf("%d requests, %d probes; want %d and 0", hits.Load(), f.probes.Load(), tc.requests)
 			}
 		})
 	}

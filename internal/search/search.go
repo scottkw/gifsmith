@@ -227,10 +227,16 @@ type byID interface {
 // more dead ones the rest stays unchecked. Find a cheaper way if GIPHY turns out to do that.
 const maxLookupRequests = 16
 
-// Lookup asks GIPHY or Clips for ids, uncached and inside the 429 budget. A GIF batch answered 400 or
-// 404 is split in half and asked again; a single ID answered so is missing. Another error ends the work
-// and leaves the rest in Unchecked. While no request has succeeded, nothing may read as removed, so the
-// error is returned instead (a single asked ID answered 400 or 404 is still missing).
+// shortcut: a key not approved for Clips may be answered 404 too, so a Clips lookup with no success yet
+// stops after the batch, its halves and its quarters. Four or more dead Clips, one in every quarter,
+// would read as "not approved"; raise this if GIPHY turns out to fail a batch for a dead Clip.
+const maxBlindClipsRequests = 7
+
+// Lookup asks GIPHY or Clips for ids, uncached and inside the 429 budget. A batch answered 400 or 404
+// is split in half and asked again; a single ID answered so is missing. Another error ends the work and
+// leaves the rest in Unchecked. While no request has succeeded, nothing may read as removed, so the
+// error is returned instead: a single asked ID answered 400 or 404 is still missing, except that a
+// Clips 404 then means "not approved".
 func (s *Service) Lookup(ctx context.Context, p provider.ID, ids []string) (Found, error) {
 	found := Found{Items: []provider.Gif{}, Unchecked: []string{}}
 	pr, ok := s.providers[p].(byID)
@@ -243,9 +249,9 @@ func (s *Service) Lookup(ctx context.Context, p provider.ID, ids []string) (Foun
 	if len(send) > 0 {
 		queue = [][]string{send}
 	}
-	var answered bool // a request succeeded
-	var refused error // the first 400 or 404 that split a batch
-	for n := 0; len(queue) > 0 && n < maxLookupRequests; n++ {
+	var answered bool           // a request succeeded
+	var refused *provider.Error // the first 400 or 404
+	for n := 0; len(queue) > 0 && n < maxLookupRequests && (answered || p != provider.Clips || n < maxBlindClipsRequests); n++ {
 		batch := queue[0]
 		var items []provider.Gif
 		var unusable []string
@@ -261,8 +267,8 @@ func (s *Service) Lookup(ctx context.Context, p provider.ID, ids []string) (Foun
 			found.Unchecked = append(found.Unchecked, unusable...)
 		case ctx.Err() != nil:
 			return found, ctx.Err() // an empty answer would read as "all removed"
-		case p == provider.GIPHY && errors.As(err, &pe) && (pe.Status == 400 || pe.Status == 404):
-			refused = cmp.Or(refused, err)
+		case errors.As(err, &pe) && (pe.Status == 400 || pe.Status == 404):
+			refused = cmp.Or(refused, pe)
 			if half := len(batch) / 2; half > 0 {
 				queue = append(queue, batch[:half], batch[half:])
 			}
@@ -275,7 +281,7 @@ func (s *Service) Lookup(ctx context.Context, p provider.ID, ids []string) (Foun
 		queue = queue[1:]
 	}
 	// Only 400s and 404s: maybe about the request itself (a moved endpoint, a refused parameter).
-	if !answered && len(send) > 1 {
+	if !answered && refused != nil && (len(send) > 1 || p == provider.Clips && refused.Status == 404) {
 		return found, refused
 	}
 	found.Unchecked = append(found.Unchecked, slices.Concat(queue...)...)

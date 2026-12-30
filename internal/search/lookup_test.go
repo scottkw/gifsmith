@@ -241,7 +241,7 @@ func TestLookup429Midway(t *testing.T) {
 	}
 }
 
-// An error on the first request is returned and never split, so nothing reads as removed.
+// Any other error on the first request is returned and not split, so nothing reads as removed.
 func TestLookupFirstError(t *testing.T) {
 	for _, e := range []*provider.Error{
 		{Kind: provider.HTTP, Status: 500}, {Kind: provider.HTTP, Status: 200}, {Kind: provider.Network},
@@ -254,12 +254,57 @@ func TestLookupFirstError(t *testing.T) {
 			t.Errorf("%s %d: %v, %d requests; want the error, 1", e.Kind, e.Status, err, len(f.batches))
 		}
 	}
-	// Clips: a 404 means "not approved", not "one Clip is gone": no split.
+}
+
+// One dead Clip does not hide the others: Clips batches split as GIF batches do.
+func TestLookupClipsSplit(t *testing.T) {
+	for _, status := range []int{404, 400} {
+		for _, dead := range [][]int{{0}, {37}, {99}} {
+			s, f := lookupSetup(provider.Clips)
+			f.status404 = status
+			ids := numbered(100, dead...)
+			got, err := s.Lookup(ctx, provider.Clips, ids)
+			found, unchecked := sorted(t, got)
+			if err != nil || !slices.Equal(found, good(ids)) || len(unchecked) != 0 {
+				t.Errorf("%d at %v: %d found, unchecked %v, %d requests, %v; want the others, none", status, dead, len(found), unchecked, len(f.batches), err)
+			}
+		}
+	}
+	// Three dead, in three quarters: the fourth quarter answers, so the lookup goes on past 7 requests.
 	s, f := lookupSetup(provider.Clips)
-	_, err := s.Lookup(ctx, provider.Clips, []string{"dead-1", "a"})
-	var pe *provider.Error
-	if !errors.As(err, &pe) || pe.Status != 404 || len(f.batches) != 1 {
-		t.Errorf("clips 404: %v, %d requests; want the 404, 1", err, len(f.batches))
+	ids := numbered(100, 0, 30, 60)
+	got, err := s.Lookup(ctx, provider.Clips, ids)
+	found, unchecked := sorted(t, got)
+	if err != nil || len(f.batches) != 16 {
+		t.Fatalf("three dead: %d requests, %v; want 16", len(f.batches), err)
+	}
+	for _, id := range good(ids) {
+		if !slices.Contains(found, id) && !slices.Contains(unchecked, id) {
+			t.Errorf("three dead: good %s reads as removed", id)
+		}
+	}
+}
+
+// A Clips lookup answered 404 with nothing succeeding is the key's answer ("not approved"), even for
+// one ID, and costs at most 7 of the hour's 100 requests. 401 and 403 cost one.
+func TestLookupClipsRefused(t *testing.T) {
+	for _, tc := range []struct {
+		kind             provider.Kind
+		status, n, spent int
+	}{
+		{provider.HTTP, 404, 1, 1},
+		{provider.HTTP, 404, 2, 3},
+		{provider.HTTP, 404, 100, 7},
+		{provider.KeyRejected, 401, 100, 1},
+		{provider.KeyRejected, 403, 100, 1},
+	} {
+		s, f := lookupSetup(provider.Clips)
+		e := &provider.Error{Kind: tc.kind, Provider: provider.Clips, Status: tc.status}
+		f.fail = func(int) error { return e }
+		got, err := s.Lookup(ctx, provider.Clips, numbered(tc.n))
+		if !errors.Is(err, e) || len(got.Items) != 0 || len(f.batches) != tc.spent {
+			t.Errorf("%d for %d IDs: %+v, %v, %d requests; want the error, %d", tc.status, tc.n, got, err, len(f.batches), tc.spent)
+		}
 	}
 }
 
