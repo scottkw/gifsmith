@@ -2,6 +2,7 @@
   // Click-to-record shortcut field (UI-SPEC "Recorder field"). Gifsmith's hotkeys are suspended for
   // the whole recording so the current combo is captured, not fired; every way out resumes them.
   // The field shows a new combo only after Go registered it.
+  import { onDestroy } from 'svelte';
   import { resumeHotkeys, setHotkey, settingsError, suspendHotkeys } from '../lib/api';
   import { accelFromEvent, canonical, DENYLIST, glyphs, spoken, type Slot } from '../lib/hotkeys';
 
@@ -42,6 +43,8 @@
     held = '';
     resumeHotkeys().catch(() => {}); // Go also resumes them when Settings hides or loses focus
   }
+
+  onDestroy(stop); // a pane switch can unmount a recording field without a blur
 
   // Esc, Tab and blur cancel: the previous value stays, with no message (an H1 from this recording
   // goes too). stop() alone keeps the message, for the errors that end a recording.
