@@ -14,6 +14,7 @@ export type ActionId =
   | 'copySquare'
   | 'pasteSquare'
   | 'favorite'
+  | 'preview'
   | 'details'
   | 'removeRecent'
   | 'clearRecents'
