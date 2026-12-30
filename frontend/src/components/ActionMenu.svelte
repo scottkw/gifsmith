@@ -39,6 +39,15 @@
     return root.offsetHeight;
   }
 
+  // Only a pointer that moved takes the highlight: when ↓ scrolls the list, WebKit reports a mouse move
+  // at the same place for the row now under it. The first report only says where the pointer is.
+  let at = '';
+  function point(e: MouseEvent, i: number) {
+    const p = `${e.screenX},${e.screenY}`;
+    if (at && p !== at) hi = i;
+    at = p;
+  }
+
   function onkeydown(e: KeyboardEvent) {
     // ⌘ shortcuts (⌘K, ⌘↵, ⌘⇧C, …) belong to App; IME keys belong to the IME.
     if (e.metaKey || e.isComposing || e.keyCode === 229) return;
@@ -80,7 +89,9 @@
       aria-activedescendant={shown[hi] ? `action-${shown[hi].id}` : undefined}
     />
   </div>
-  <div class="list" id="action-list" role="listbox" aria-label="Actions">
+  <!-- The list notes the pointer too, so resting on a separator still counts as where it was. -->
+  <!-- svelte-ignore a11y_interactive_supports_focus -->
+  <div class="list" id="action-list" role="listbox" aria-label="Actions" onmousemove={(e) => (at = `${e.screenX},${e.screenY}`)}>
     {#each shown as r, i (r.id)}
       {#if !filtering && i > 0 && r.group !== shown[i - 1].group}
         <div class="sep" aria-hidden="true"></div>
@@ -97,7 +108,7 @@
         tabindex="-1"
         aria-selected={i === hi}
         aria-keyshortcuts={r.keys || undefined}
-        onmousemove={() => (hi = i)}
+        onmousemove={(e) => point(e, i)}
         onclick={() => onrun(r.id)}
       >
         <span class="label">{r.label}</span>

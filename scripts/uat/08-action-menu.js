@@ -98,6 +98,7 @@ await closed();
 
 // Mouse: hover moves the highlight, click runs the row and closes the menu.
 await openMenu();
+await options.nth(1).hover(); // the first report only says where the pointer is
 await options.nth(2).hover();
 if ((await highlighted()) !== "Copy Link") fail("hover did not highlight Copy Link");
 await options.nth(2).click();
@@ -106,6 +107,22 @@ await page.locator("footer .center.success", { hasText: "Copied link" }).waitFor
 if (!(await isFocused(input))) fail("focus not in the search input after a click");
 await input.press("ArrowRight"); // clears the toast
 await input.press("ArrowLeft");
+
+// ↓ scrolls the list under a resting pointer: WebKit then reports a mouse move at the same place for the
+// row now under it (this Chromium does not, so it is sent here). The highlight must stay with the keys.
+await openMenu();
+for (let i = 0; i < 7; i++) await filter.press("ArrowDown");
+for (const what of ["first", "second"]) {
+  await options.nth(1).evaluate((el) => el.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, screenX: 300, screenY: 200 })));
+  if ((await highlighted()) !== labels[7]) fail(`${what} mouse move at the same place took the highlight to ${await highlighted()}`);
+}
+// The same when the pointer came to rest on a separator between the rows.
+const moveTo = (el) => el.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, screenX: 300, screenY: 230 }));
+await page.locator("#action-list .sep").first().evaluate(moveTo);
+await options.nth(2).evaluate(moveTo);
+if ((await highlighted()) !== labels[7]) fail(`a pointer resting on a separator took the highlight to ${await highlighted()}`);
+await filter.press("Escape");
+await closed();
 
 // A mousedown outside the popover closes it and runs nothing.
 await openMenu();

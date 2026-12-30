@@ -74,7 +74,7 @@ export function routeKey(e: {
   if (e.metaKey && e.shiftKey && e.key.toLowerCase() === 'm') return 'copyMarkdown';
   if (e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'o') return 'open';
   if (e.metaKey && !e.shiftKey && e.key.toLowerCase() === 's') return 'download';
-  // Always captured: App ignores it unless the download toast is visible, so ⌘R never reloads the webview.
+  // Always captured, so ⌘R never reloads the webview.
   if (e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'r') return 'reveal';
   if (e.metaKey && e.shiftKey && e.key.toLowerCase() === 'f') return 'favorite';
   if (e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'i') return 'details';
