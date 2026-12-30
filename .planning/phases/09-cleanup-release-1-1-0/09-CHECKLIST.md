@@ -14,6 +14,8 @@ The user's own Mac already runs the converted library, so this needs a second Ma
 1. Hotkey, search, Return, ⌘V in TextEdit: the GIF moves. ⌘Return pastes by itself.
 2. Settings: change and restore the hotkey; "Open Gifsmith at login" matches System Settings.
 3. Klipy: copy one GIF; drag one to the Desktop with "Hide original file names" on. It is named `gifsmith-….gif` and moves.
+   While dragging a wide or tall GIF, its picture at the pointer keeps its shape.
+   With a slow connection, let go of a long GIF at once: "Ready. Drag it again.", and the next drag starts at once.
 4. Menu bar > Recents: click a GIPHY row, then ⌘V; the same with a Klipy row. "Copied" shows beside the icon.
 5. Without Wi-Fi, click a GIPHY row: the panel opens on Recents with "Can't reach GIPHY. Check your connection."
 6. ⌘Y opens the preview, → steps, Esc closes it. With Reduce Motion on it stands still until ⌘P.
