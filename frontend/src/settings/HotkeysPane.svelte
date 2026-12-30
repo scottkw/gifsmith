@@ -5,7 +5,7 @@
   import { Events } from '@wailsio/runtime';
   import { onMount } from 'svelte';
   import { setHotkey, settingsError, testHotkey, type SettingsSnapshot } from '../lib/api';
-  import { hotkeyErrorText } from '../lib/errors';
+  import { hotkeyErrorText, saveErrorText } from '../lib/errors';
   import { canonical, DEFAULT_OPEN, glyphs, SLOT_LABELS, type Slot } from '../lib/hotkeys';
   import HotkeyRecorder from './HotkeyRecorder.svelte';
 
@@ -65,8 +65,8 @@
     const accel = hk[slot] ?? '';
     try {
       await testHotkey(slot);
-    } catch {
-      return say(slot, hotkeyErrorText('test_failed', accel, ''), 'error');
+    } catch (err) {
+      return say(slot, saveErrorText(settingsError(err)?.kind), 'error'); // nothing was tested: not H7
     }
     listening = slot;
     say(slot, `Press ${glyphs(accel)} now…`);

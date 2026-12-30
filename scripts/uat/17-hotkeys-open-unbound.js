@@ -30,7 +30,9 @@ await B.evaluate(() => {
   const real = window.fetch.bind(window);
   window.calls = [];
   window.fetch = (url, init) => {
-    window.calls.push(String(init?.body));
+    const body = String(init?.body);
+    window.calls.push(body);
+    if (window.failCall && body.includes(window.failCall)) return Promise.reject(new TypeError("offline"));
     return real(url, init);
   };
 });
@@ -53,6 +55,18 @@ await B.getByRole("heading", { name: "General" }).waitFor({ timeout: 5000 });
 await B.waitForTimeout(500);
 if (!(await B.evaluate((id) => window.calls.some((b) => b.includes(id)), resumeID))) fail("unmounting a recording field did not resume the hotkeys");
 await B.getByRole("tab", { name: "Hotkeys" }).click();
+
+// A Test that fails to arm says so; it does not blame another app.
+await fav.click();
+await B.keyboard.press("Control+Alt+Meta+KeyF");
+const favTest = B.getByRole("button", { name: "Test Open Favorites shortcut" });
+await B.waitForFunction(() => document.querySelector('[aria-label="Test Open Favorites shortcut"]')?.disabled === false);
+await B.evaluate(() => (window.failCall = '"args":["favorites"]')); // TestHotkey is the only such call
+await favTest.click();
+const favMsg = B.locator("#hk-favorites-msg");
+await B.waitForFunction(() => document.getElementById("hk-favorites-msg").textContent.trim() !== "");
+if ((await favMsg.innerText()).trim() !== "Couldn't save this setting. Try again.") fail("a Test that failed to arm says: " + (await favMsg.innerText()));
+await B.evaluate(() => (window.failCall = ""));
 
 if (errors.length) fail("page errors: " + errors.join("; "));
 console.log("UAT OK");
