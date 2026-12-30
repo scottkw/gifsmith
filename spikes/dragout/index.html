@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Drag Spike</title>
+<script type="module" src="/wails/runtime.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: flex; flex-direction: column; font: 13px system-ui; background: #fff3d6; color: #222; user-select: none; -webkit-user-select: none; }
+  header, footer { padding: 8px 12px; }
+  header b { color: #a03000; }
+  input { width: 100%; margin-top: 6px; padding: 6px; font: inherit; }
+  #grid { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 0 12px; }
+  .tile { height: 150px; background: #ddd; border: 3px solid transparent; position: relative; overflow: hidden; }
+  .tile.selected { border-color: #06c; }
+  .tile img { width: 100%; height: 100%; object-fit: cover; }
+  .tile span { position: absolute; left: 0; bottom: 0; padding: 2px 6px; background: #000a; color: #fff; }
+  #status { font-weight: 600; min-height: 1.3em; }
+</style>
+</head>
+<body>
+<header>
+  <b>DRAG SPIKE</b> <span id="variants"></span>
+  <input id="query" aria-label="Test text" placeholder="Type something here" autofocus autocomplete="off">
+</header>
+<div id="grid"></div>
+<footer><div id="status" role="status">Drag a tile out of this panel.</div><div id="last">Last mouse event: none</div></footer>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const send = (m) => window.webkit.messageHandlers.external.postMessage(m);
+  function showVariants(text) { $('variants').textContent = text; }
+  function showStatus(text) { $('status').textContent = text; }
+  send('ready');
+
+  const tiles = [['gif', 'GIF', 'small.gif'], ['mp4', 'MP4 (picture only)', 'small.gif'], ['slow', 'Slow GIF (3 s)', 'small.gif'], ['big', 'Big GIF', 'big.gif']];
+  for (let i = 1; i <= 24; i++) tiles.push(['', 'filler ' + i, '']);
+  for (const [kind, label, image] of tiles) {
+    const tile = document.createElement('div');
+    tile.className = 'tile';
+    tile.dataset.kind = kind;
+    if (image) tile.append(Object.assign(new Image(), { src: '/fixtures/' + image, alt: '', draggable: false }));
+    tile.append(Object.assign(document.createElement('span'), { textContent: label }));
+    $('grid').append(tile);
+  }
+
+  let press = null;      // { kind, x, y } from mousedown until it becomes a drag or ends
+  let afterDrag = false; // log the first move after a drag: do the buttons read 0?
+  function dragEnded() { press = null; afterDrag = true; }
+
+  const kindOf = (e) => e.target.closest?.('.tile')?.dataset.kind || 'none';
+  function note(name, e) {
+    // Not mouseup: it comes after a right-click's contextmenu and would hide it.
+    if (/click|menu/.test(name)) $('last').textContent = `Last mouse event: ${name} on ${kindOf(e)}`;
+    send(`page: ${name} tile=${kindOf(e)} buttons=${e.buttons}`);
+  }
+
+  // As in App.svelte: a mousedown outside a text field never takes focus or starts a WebKit drag.
+  document.addEventListener('mousedown', (e) => {
+    if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
+    note('mousedown', e);
+    const kind = kindOf(e);
+    press = e.button === 0 && !e.ctrlKey && kind !== 'none' ? { kind, x: e.clientX, y: e.clientY } : null;
+  });
+  document.addEventListener('mousemove', (e) => {
+    if (afterDrag) { afterDrag = false; note('firstmove', e); }
+    if (!press || !(e.buttons & 1) || Math.hypot(e.clientX - press.x, e.clientY - press.y) <= 4) return;
+    const { kind } = press;
+    press = null;
+    send('drag:' + kind);
+  });
+  document.addEventListener('mouseup', (e) => { press = null; note('mouseup', e); });
+  document.addEventListener('click', (e) => {
+    note('click', e);
+    document.querySelector('.selected')?.classList.remove('selected');
+    e.target.closest?.('.tile')?.classList.add('selected');
+  });
+  document.addEventListener('dblclick', (e) => note('dblclick', e));
+  document.addEventListener('contextmenu', (e) => { e.preventDefault(); press = null; note('contextmenu', e); });
+  window.addEventListener('blur', () => { press = null; });
+  let scrolled = 0;
+  $('grid').addEventListener('scroll', () => {
+    press = null;
+    if (Date.now() - scrolled > 1000) { scrolled = Date.now(); send('page: scroll'); }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    if ($('query').value) $('query').value = ''; else send('hide');
+  });
+</script>
+</body>
+</html>
