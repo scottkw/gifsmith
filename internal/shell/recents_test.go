@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 	"unsafe"
 
 	"gifsmith/internal/services"
@@ -85,4 +88,65 @@ func TestRecentsMenu(t *testing.T) {
 	const note = "Couldn't load Recents. Reopen Gifsmith."
 	r.apply(nil, note)
 	check("note", []string{"[" + note + "]"}, nil)
+}
+
+func TestTrayText(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var mu sync.Mutex // set runs on timer goroutines too
+		var set []string  // every text handed to the menu bar
+		tr := &trayText{set: func(s string) {
+			mu.Lock()
+			defer mu.Unlock()
+			set = append(set, s)
+		}}
+		check := func(step string, want ...string) {
+			t.Helper()
+			synctest.Wait()
+			mu.Lock()
+			defer mu.Unlock()
+			if !slices.Equal(set, want) {
+				t.Errorf("%s: set %q, want %q", step, set, want)
+			}
+			set = nil
+		}
+
+		tr.show("Copied", 1500*time.Millisecond)
+		time.Sleep(1400 * time.Millisecond)
+		check("before its time", "Copied")
+		time.Sleep(200 * time.Millisecond)
+		check("after 1.6 s", "")
+
+		tr.show("Copied", 1500*time.Millisecond)
+		time.Sleep(time.Second)
+		tr.show("Copying…", 0)
+		time.Sleep(time.Hour)
+		check("a newer text stays", "Copied", "Copying…")
+
+		tr.show("Copied", 1500*time.Millisecond)
+		tr.show("", 0)
+		check("removed at once", "Copied", "")
+		time.Sleep(time.Hour)
+		check("the older timer changes nothing")
+	})
+}
+
+func TestTrayTextConcurrent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var got string
+		tr := &trayText{set: func(s string) { got = s }}
+		var wg sync.WaitGroup
+		for _, text := range []string{"Copying…", "Copied"} {
+			wg.Go(func() {
+				for range 100 {
+					tr.show(text, time.Second)
+				}
+			})
+		}
+		wg.Wait()
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		if got != "" {
+			t.Errorf("text left: %q", got)
+		}
+	})
 }
