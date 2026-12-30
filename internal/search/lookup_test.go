@@ -234,6 +234,9 @@ func TestLookup429Midway(t *testing.T) {
 	if err != nil || len(found) != 50 || len(unchecked) != 50 || len(f.batches) != 3 {
 		t.Fatalf("%d found, %d unchecked, %d requests, %v; want 50, 50, 3, nil", len(found), len(unchecked), len(f.batches), err)
 	}
+	if got.Limited == nil || got.Limited.Kind != provider.RateLimited || got.Limited.RetryAfterSec != 120 {
+		t.Errorf("Limited = %+v, want the 429 and its wait", got.Limited)
+	}
 	got, err = s.Lookup(ctx, provider.GIPHY, ids[:2])
 	_ = rateLimited(t, err)
 	if found, unchecked := sorted(t, got); len(found)+len(unchecked) != 0 || len(f.batches) != 3 {

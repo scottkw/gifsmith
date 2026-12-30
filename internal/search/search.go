@@ -216,6 +216,8 @@ func dedupe(p provider.ID, pg provider.Page) provider.Page {
 type Found struct {
 	Items     []provider.Gif `json:"items"`     // match by ID, never by place
 	Unchecked []string       `json:"unchecked"` // asked, but no usable answer: none, or an incomplete item
+	// Limited is the 429 that cut the lookup short, so the unchecked entries can say when to try again.
+	Limited *provider.Error `json:"limited,omitempty"`
 }
 
 // byID is a client that can look items up (giphy.Client).
@@ -275,6 +277,9 @@ func (s *Service) Lookup(ctx context.Context, p provider.ID, ids []string) (Foun
 		case !answered:
 			return found, err
 		default:
+			if errors.As(err, &pe) && pe.Kind == provider.RateLimited {
+				found.Limited = pe
+			}
 			found.Unchecked = append(found.Unchecked, slices.Concat(queue...)...)
 			return found, nil
 		}

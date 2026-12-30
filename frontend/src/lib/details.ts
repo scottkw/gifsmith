@@ -77,7 +77,7 @@ export function land(
   d: Details,
   provider: string,
   ids: string[],
-  answer: { items: Gif[] | null; unchecked: string[] | null },
+  answer: { items: Gif[] | null; unchecked: string[] | null; limited?: ProviderErr | null },
   at: number,
 ): Details {
   const items = new Map((answer.items ?? []).map((g) => [g.id, g]));
@@ -85,7 +85,7 @@ export function land(
   return set(d, provider, ids, (id) => {
     const gif = items.get(id);
     if (gif) return { state: 'loaded', gif, at };
-    return unchecked.has(id) ? { state: 'failed', err: { kind: 'http', provider }, at } : { state: 'gone', at };
+    return unchecked.has(id) ? { state: 'failed', err: answer.limited ?? { kind: 'http', provider }, at } : { state: 'gone', at };
   });
 }
 
