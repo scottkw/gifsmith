@@ -37,7 +37,7 @@ Put Gifsmith Settings → General beside System Settings → General → Login I
 17. **Note.** Tick the box in Gifsmith again. Good: it stays ticked and System Settings shows it on. Also good: it unticks and says "macOS has this switched off. Turn on Gifsmith in System Settings → General → Login Items." Anything else is not good.
 18. If it unticked, turn Gifsmith on in System Settings. The box ticks by itself and the message goes away.
 19. Turn Gifsmith off in System Settings once more. Quit Gifsmith from its menu bar menu, then open Gifsmith from the Applications folder in your home folder.
-20. **Note.** Is Gifsmith on or off in each window now? We expect it to stay off in both. Then set the box the way you want it.
+20. **Note.** Is Gifsmith on or off in each window now? If you used the switch, we expect it off in both. If you used the − button, Gifsmith may turn itself on again, which is fine. Then set the box the way you want it.
 
 ## Going back to your installed version
 
