@@ -49,7 +49,7 @@ findings:
   info: 5
   total: 9
   necessity: 0
-status: issues_found
+status: resolved
 ---
 
 # Phase 7: Code Review Report
@@ -57,7 +57,7 @@ status: issues_found
 **Reviewed:** 2026-12-30T05:21:59Z
 **Depth:** standard
 **Files Reviewed:** 39 (some test files in part; see "Not checked")
-**Status:** issues_found
+**Status:** resolved (see the status line of each finding)
 
 ## Summary
 
@@ -70,6 +70,12 @@ The areas named for close attention:
 - **Library conversion:** the old bytes are written and synced, then claimed with `os.Link`, which never replaces a file. The list is replaced by an atomic rename. A crash at any point leaves either the version 1 list (converted again, the identical backup reused) or the version 2 list. A read, parse, validation or conversion failure shows the list as unreadable, not empty. The installed 1.0.1 and the new build share the single-instance ID, so they do not run together.
 - **Lookup effect in App.svelte:** no loop found. A loading or failed entry counts as asked, lookups wait for the library read, and a late answer only updates the map. The selected entry is kept, and the menu closes if its entry leaves.
 - **GIPHY data and keys:** Go keeps no GIPHY or Clips page. Nothing is written to `localStorage`. `budget.json` holds times and flags only. No new log line carries a key or a URL. What stays on disk (the staged file, the 30-day backup) is what the user decided.
+
+## Found in testing, after the review (also in released 1.0.1)
+
+### A: A late provider answer resets the library tab's selection
+
+**Status:** Fixed in cf4833a. A provider answer landing after ⌘5 or ⌘6 moved the selection to the first entry (or -1) and closed the menu, Details or preview, so Enter could copy the wrong GIF. The same check was missing on the chip removal and on the key-saved handler (which also cleared the filter). Test: `scripts/uat/22-late-answer.js`.
 
 ## Warnings
 
@@ -87,6 +93,8 @@ Events.On('panel:show', (e) => { ...
   if (!libTab && !e.data && (dropOld(active) || states[active].stale)) show(active);
 ```
 
+**Status:** Fixed in b9efba0: `panel:show` carries the tab. Test: `scripts/uat/22-refetch.js` step 2b (the page's half; the Go emit has no unit test).
+
 ### WR-02: A 400 or 404 that is not about one ID shows working favorites as removed
 
 **File:** `internal/search/search.go:256`
@@ -99,6 +107,8 @@ if !answered && len(ids) > 1 {
 }
 ```
 
+**Status:** Fixed in 975ca15. While no request of a lookup has succeeded, the error is returned; a single asked ID answered 400 or 404 is still missing. A small batch that is truly all dead now reads "GIPHY isn't responding (HTTP 404)" and is asked again at each show. Test: `internal/search/lookup_test.go`. Real GIPHY behaviour is still unobserved.
+
 ### WR-03: An entry GIPHY returns but Gifsmith cannot use is reported as removed
 
 **File:** `internal/provider/giphy/giphy.go:176`, `internal/provider/giphy/giphy.go:218-223`, `scripts/giphy-check.py:112-123`
@@ -106,12 +116,16 @@ if !answered && len(ids) > 1 {
 **Trigger (reproduced):** a 200 with a `response_id` and one item lacking `fixed_width` gives 0 items and no error; so does a Clips item lacking `video.assets`. The user's check would not show the `fixed_width` case: `clip_lookup` tests only for an MP4, and the GIF lookup only compares IDs. What the real endpoints return is unproven.
 **Fix:** Have `ByID` return the IDs it could not use and put them in `Found.Unchecked` (shown as "isn't responding", not "gone"). In `giphy-check.py`, also check `images.fixed_width.url` and `images.original.url` for the returned GIFs and the Clip.
 
+**Status:** Fixed in e884bca: `ByID` returns the unusable IDs and they come back unchecked. Test: `TestDetailsUnusableItems`. The check script now reports the missing renditions (8de168e).
+
 ### WR-04: One dead Clip ID may block every Clips entry, labelled "Key not approved"
 
 **File:** `internal/search/search.go:256-261`, `internal/services/gifs.go:122-125`
 **Issue:** Only GIF batches are split. A 404 on the Clips batch returns at once and `Details` renames it `clips_disabled`. 07-CONTEXT asks to "plan so that either answer works" for an unknown ID in a batch. For GIFs that was done. For Clips it was not: if `/v1/content?ids=` answers 404 (or 400) because one ID is gone, all Clips entries of the block fail at every show and every Try Again, since the same batch is sent. The user cannot tell which entry to remove.
 **Trigger:** a saved Clip is deleted by GIPHY, and the endpoint fails the whole batch for it. The code path is reproduced; the vendor behavior is unproven, and `giphy-check.py` cannot show it because it asks `/v1/content` for one real Clip only.
 **Fix:** Before release, send the real Clip together with a made-up ID to `/v1/content` in the check script (one more request). If the whole answer fails, split Clips batches too, and keep `clips_disabled` for the case where no request succeeded.
+
+**Status:** Fixed in a7d95c9: Clips batches split too; 401, 403, and 404 with no success still read "not approved". Cost: a key not approved and answered 404 now spends up to 7 requests per block per show instead of 1. Four or more dead Clips, one in every quarter, would read "not approved". Test: `TestLookupClipsSplit`, `TestLookupClipsRefused`, `TestDetailsOneDeadClip`. The check script now sends a made-up ID with the Clip (8de168e).
 
 ## Info
 
@@ -121,11 +135,15 @@ if !answered && len(ids) > 1 {
 **Issue:** `details` is filled only by lookups. Favorite a GIF from GIPHY search results, press ⌘5, and one of the 100 requests fetches what the panel received seconds ago. The same happens for Recents after a copy. The user's [Reload] decision allows showing loaded results again for 10 minutes.
 **Fix:** After a successful favorite or copy from a provider grid, store the gif in `details` as `loaded` with the page's arrival time (`states[p].at`).
 
+**Status:** Not done, by decision: a resolved prohibition says library entries never take details from search results.
+
 ### IN-02: Two sequences make the request estimate wrong
 
 **File:** `internal/budget/budget.go:124-125`, `internal/services/settings.go:88`
 **Issue:** (a) Any success clears `LimitedAt`, including a request sent before the 429 that answers after it (likely with parallel lookups). The estimate jumps from 0 back to about 90 while Go's 429 block still refuses requests. (b) `SaveKey` checks a new key through the same counter, so a 429 or 401 for the pasted key is booked on the key still stored: it shows "about 0 left" although it was never limited.
 **Fix:** (a) Clear `LimitedAt` only when the success comes at least `search.MinBlock` after it. (b) Accept, or check candidate keys without `OnResult` and record the result after `Keys.Set`.
+
+**Status:** (a) Fixed in e58f1df: a success lifts the 429 estimate only from 60 s after it (Go sends nothing in that time, and a request already out answers within 15 s). The same key saved again within 60 s leaves the estimate at 0 until a later success. (b) Accepted. Test: `internal/budget/budget_test.go`.
 
 ### IN-03: A lookup still using the old key can mark the new key rejected
 
@@ -133,17 +151,29 @@ if !answered && len(ids) > 1 {
 **Issue:** `ByID` reads the key when it starts. If `SaveKey` stores a new key before a 401 for the old one arrives, `markRejected` marks the new key and calls `Clips.Unprove`. The 429 block already guards against this with `keyGen`; rejection does not. Search and Trending had the same window before this phase. The window is one request long.
 **Fix:** Compare the key before and after the call, and mark rejected only if it is unchanged.
 
+**Status:** Fixed in 64de53c. Test: `TestReplacedKeyNotMarkedRejected`.
+
 ### IN-04: The library dry run passes on a folder that holds no library
 
 **File:** `internal/library/convert_test.go:652`
 **Issue:** With neither `favorites.json` nor `recents.json` in the folder, `dryRun` returns two "not there" lines and no error, and `TestLibraryCopyDryRun` passes. It is the gate before the real library is converted. The copy command in 07-06 guards against the usual mistake (copying into an existing folder), and `-v` shows the lines, so this needs a reader who only looks for PASS.
 **Fix:** Fail when both lists are absent.
 
+**Status:** Fixed in bbf96e1. Test: `TestLibraryCopyEmptyFolder`.
+
 ### IN-05: A rate limit in the middle of a split lookup reads "GIPHY isn't responding"
 
 **File:** `internal/search/search.go:260-265`, `frontend/src/lib/details.ts:91`
 **Issue:** An error after the first request is not returned. The remaining IDs come back `unchecked`, and `land` gives them `kind: 'http'`, so a 429 loses its "Limit reached, until ..." label and offers a Try Again that Go refuses. Try Again then shows the right reason.
 **Fix:** Return the error's kind and wait in `Found` beside `unchecked`, or accept.
+
+**Status:** Fixed in 3c47a73: `Found.limited` carries the 429 and the unchecked entries take it. Test: `TestLookup429Midway`, `details.test.ts`.
+
+## Fix checks
+
+Run on branch gsd/p07-a after the fixes: Go tests with `-race` and without, `go vet` (desktop and `-tags server`), `golangci-lint`, gofmt, `go mod tidy -diff`, frontend tests (126) and svelte-check, bindings drift, `giphy-check.py --self-test` (17 cases), the browser smoke loop and all 46 UAT scripts. All passed; nothing was rerun. No real vendor was called and the native app was not run.
+
+Noticed while fixing, not changed: `refreshProviders` calls `show('clips')` while a library tab is open over Clips, so a `providers:changed` then can send one Clips request for the filter text.
 
 ## Checks run and limits
 
