@@ -172,7 +172,8 @@ export const keySavedText = (providerLabel: string) => `Saved. ${providerLabel} 
 export const keyRemovedText = (providerLabel: string) => `Removed. Add a key to use ${providerLabel} again.`;
 export const keyRemoveFailedText = () => "Couldn't remove the key from the macOS Keychain. Try again.";
 
-// Hotkeys pane H1–H4b, H7, keyed by Go's SettingsError kind ('test_failed' = H7); the combo shows as glyphs.
+// Hotkeys pane H1–H4b, H7, keyed by Go's SettingsError kind ('test_failed' = H7, 'test_not_started' = Test
+// could not arm, so nothing was tested); the combo shows as glyphs.
 export function hotkeyErrorText(kind: string, accel: string, otherSlotLabel: string): string {
   const combo = glyphs(accel);
   switch (kind) {
@@ -190,6 +191,8 @@ export function hotkeyErrorText(kind: string, accel: string, otherSlotLabel: str
       return `macOS couldn't register ${combo}, and your previous shortcut stopped working. Choose another one.`;
     case 'record_failed':
       return "Couldn't start recording. Try again.";
+    case 'test_not_started':
+      return "Couldn't test this shortcut. Try again.";
     case 'test_failed':
       return `Nothing happened. Another app may be using ${combo}. Try a different shortcut.`;
   }
