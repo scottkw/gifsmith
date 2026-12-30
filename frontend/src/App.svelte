@@ -251,6 +251,8 @@
     const list = await fetchProviders().catch(() => null);
     if (!list) return; // keep what is shown; the next providers:changed reads again
     statuses = byId(list);
+    // A setup card that goes away takes its focused field with it: keys would reach nothing.
+    tick().then(() => !card && document.activeElement === document.body && input.focus());
     // IN-04: Clips just became enabled, so an error stored before (e.g. GIPHY offline at boot) is stale.
     // Only on enabled: clearing on 'unknown' would re-probe after every failed probe.
     if (clipsEnabled && clipsState !== before && states.clips.status === 'error') setResults('clips', null, null);
@@ -523,9 +525,9 @@
 
   // S1c: the card gives way at once to that provider's trending page (seeded by verification).
   async function keySaved(p: 'giphy' | 'klipy') {
+    if (p === 'giphy') setResults('clips', null, null); // Clips use this key: drop the old key's results and errors, before Clips can load again
     await refreshProviders();
     if (p === active) query = '';
-    if (p === 'giphy') setResults('clips', null, null); // Clips use this key: drop the old key's results and errors
     setResults(p, null, null);
     runFirst(p, '');
     const text = `${slotById(p).keyLabel} key saved`;
