@@ -47,7 +47,7 @@
   3. With Settings open, turning Gifsmith's login item on or off in System Settings updates the launch-at-login checkbox. After rebinding the Open hotkey, the setup card shows the new one.
   4. The user can copy, paste, square-crop and download a Klipy GIF as a file with the same keys and menu rows as GIPHY. No message or setting says Klipy files are unavailable, and staged Klipy files are still deleted promptly.
   5. Klipy items marked as ads show an "Ad" label and stay where Klipy put them.
-**Plans:** 3/7 plans executed
+**Plans:** 6/7 plans executed
 Plans:
 **Wave 1**
 - [x] 05-01-PLAN.md — Wails v3.2.0 in one commit with the tray crash fix, then the UAT harness fixes
@@ -59,13 +59,13 @@ Plans:
 - [x] 05-03-PLAN.md — Launch-at-login checkbox follows macOS (FIXS-02)
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 05-04-PLAN.md — Klipy GIFs copy, paste, crop and download like GIPHY (KLPY-01)
+- [x] 05-04-PLAN.md — Klipy GIFs copy, paste, crop and download like GIPHY (KLPY-01)
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 05-05-PLAN.md — The Klipy flag is deleted from the panel and Go (KLPY-01)
+- [x] 05-05-PLAN.md — The Klipy flag is deleted from the panel and Go (KLPY-01)
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 05-06-PLAN.md — "Ad" label on Klipy ads (KLPY-03)
+- [x] 05-06-PLAN.md — "Ad" label on Klipy ads (KLPY-03)
 
 **Wave 7** *(blocked on Wave 6 completion)*
 - [ ] 05-07-PLAN.md — Full regression, then the user's native session on the signed dev build
@@ -180,7 +180,7 @@ Plans:
 | 2. Providers, Search UI & First Run | v1.0 | 6/6 | Complete | 2026-10-17 |
 | 3. Action Pipeline & Library | v1.0 | 8/8 | Complete | 2026-10-18 |
 | 4. Settings, Shell Polish & Release | v1.0 | 8/8 | Complete | 2026-10-20 |
-| 5. Stable Base & Klipy File Actions | v1.1 | 3/7 | In Progress | - |
+| 5. Stable Base & Klipy File Actions | v1.1 | 6/7 | In Progress | - |
 | 6. Drag-Out | v1.1 | 0/TBD | Not started | - |
 | 7. GIPHY Compliance & Request Budget | v1.1 | 0/TBD | Not started | - |
 | 8. Preview, Suggestions & Menu Bar Recents | v1.1 | 0/TBD | Not started | - |

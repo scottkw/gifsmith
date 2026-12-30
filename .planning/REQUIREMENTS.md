@@ -40,7 +40,7 @@
 
 - [ ] **KLPY-01**: User can copy, paste, square-crop and download Klipy GIFs as files, exactly as with GIPHY
 - [ ] **KLPY-02**: User can drag Klipy GIFs out and copy them from menu bar Recents, exactly as with GIPHY
-- [ ] **KLPY-03**: Klipy items marked as ads show an "Ad" label and stay in their original position
+- [x] **KLPY-03**: Klipy items marked as ads show an "Ad" label and stay in their original position
 
 ### GIPHY compliance
 
@@ -107,7 +107,7 @@
 | MENU-03 | Phase 8 | Pending |
 | KLPY-01 | Phase 5 | Pending |
 | KLPY-02 | Phase 8 | Pending |
-| KLPY-03 | Phase 5 | Pending |
+| KLPY-03 | Phase 5 | Complete |
 | GPHY-01 | Phase 7 | Pending |
 | GPHY-02 | Phase 7 | Pending |
 | GPHY-03 | Phase 7 | Pending |
