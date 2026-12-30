@@ -104,3 +104,17 @@ test('rows and moveSectioned take the column count and tile stride', () => {
   assert.equal(moveSectioned(12, 'up', [9, 6], 5), 8);
   assert.equal(moveSectioned(2, 'down', [9, 6], 5), 7);
 });
+
+test('with a filter, a kept placeholder stays in its place and a loaded gif that does not match still goes', () => {
+  const held = gif('giphy', 'held', '');
+  const s = sections([a, held, c, b], 'office', (g) => g.id === 'held');
+  assert.deepEqual(
+    s.map((x) => [x.provider, x.items.map((g) => g.id)]),
+    [
+      ['giphy', ['a', 'held']],
+      ['finergifs', ['b']],
+    ],
+  );
+  // Without a filter keep changes nothing.
+  assert.equal(flatItems(sections([a, held, c], '', () => false)).length, 3);
+});

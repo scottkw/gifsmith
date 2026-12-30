@@ -16,7 +16,11 @@ import {
   keyRemovedText,
   keyRemoveFailedText,
   hotkeyErrorText,
+  placeholderFor,
+  clipsSpentText,
 } from './errors.ts';
+import type { Detail } from './details.ts';
+import type { Gif, ProviderErr } from './api';
 
 const NOW = Date.UTC(2026, 9, 17, 19, 0, 0);
 const SWITCH = 'Other providers still work: ⌘1–⌘4.';
@@ -312,4 +316,52 @@ test('T6 and F4 use the folder display name, never a path', () => {
   const f4 = actionErrorText('folder_unwritable', g, 'download', 'GIFs');
   assert.equal(f4, "Couldn't save to GIFs. Check that the folder exists and that Gifsmith can write to it.");
   assert.ok(!f4.includes('/'));
+});
+
+// 07-UI-SPEC section 3, one case per table row: [row, cause, label lines, sentence for a GIF, Try Again, clip sentence].
+const AT = new Date(2026, 11, 29, 15, 44, 0).getTime(); // local, so the clock reads 3:45 PM a minute later
+const failed = (kind: string, o: Partial<ProviderErr> = {}): Detail => ({ state: 'failed', err: { kind, provider: 'giphy', ...o }, at: AT });
+const limited = failed('rate_limited', { retryAfterSec: 60 });
+const ROWS: [string, Detail | undefined, number, string[], string, boolean, string?][] = [
+  ['Loading', { state: 'loading' }, AT, [], 'Loading this GIF…', false, 'Loading this clip…'],
+  ['Loading (not asked yet)', undefined, AT, [], 'Loading this GIF…', false, 'Loading this clip…'],
+  ['Offline', failed('network'), AT, ["Can't reach GIPHY"], "Can't reach GIPHY. Check your connection.", true],
+  ['Slow', failed('timeout'), AT, ['GIPHY is taking too long'], 'GIPHY is taking too long.', true],
+  ['Rate limited, time known', limited, AT, ['Limit reached', 'until 3:45 PM'], 'GIPHY limit reached. Try again at 3:45 PM.', false],
+  ['Rate limited, time unknown', failed('rate_limited'), AT, ['Limit reached', 'Try again later'], 'GIPHY limit reached. Try again later.', true],
+  ['Rate limit time passed', limited, AT + 60_000, ['Limit reached'], 'GIPHY limit reached.', true],
+  ['Removed', { state: 'gone', at: AT }, AT, ['Not available from GIPHY'], "GIPHY didn't return this GIF. It may be gone.", true, "GIPHY didn't return this clip. It may be gone."],
+  ['Key missing', failed('key_missing'), AT, ['Add a GIPHY key'], 'Add your GIPHY key on the GIPHY tab (⌘1).', true],
+  ['Key rejected', failed('key_rejected'), AT, ['GIPHY rejected your key'], 'GIPHY rejected your key. Change it in Settings.', true],
+  ['Clips not approved', failed('clips_disabled', { status: 403 }), AT, ['Key not approved for Clips'], "Your GIPHY key isn't approved for Clips.", true],
+  ['Other (HTTP 500)', failed('http', { status: 500 }), AT, ["GIPHY isn't responding"], "GIPHY isn't responding (HTTP 500).", true],
+  ['Other (2xx)', failed('http', { status: 200 }), AT, ["GIPHY isn't responding"], "GIPHY isn't responding.", true],
+  ['Other (no status)', failed('http', { status: 0 }), AT, ["GIPHY isn't responding"], "GIPHY isn't responding.", true],
+];
+
+test('placeholder table: every row, for a GIF and for a clip', () => {
+  // The clock puts a narrow no-break space before PM; the table's plain space stands for it.
+  const plain = (s: string) => s.replace(/\s/g, ' ');
+  for (const [row, d, now, label, sentence, tryAgain, clipSentence] of ROWS) {
+    for (const provider of ['giphy', 'clips']) {
+      const p = placeholderFor({ provider, id: '1' } as Gif, d, now);
+      assert.ok(p, row);
+      assert.deepEqual(p.label.map(plain), label, row);
+      assert.equal(plain(p.sentence), (provider === 'clips' && clipSentence) || sentence, row);
+      assert.equal(p.tryAgain, tryAgain, row);
+      assert.equal(p.loading, row.startsWith('Loading'), row);
+      // Only a wait that is still running has a time, so the soonest one is never in the past.
+      assert.equal(p.retryAt, row === 'Rate limited, time known' ? AT + 60_000 : undefined, row);
+    }
+  }
+});
+
+test('nothing is held back once loaded, or for a provider that needs no lookup', () => {
+  const loaded: Detail = { state: 'loaded', gif: {} as Gif, at: AT };
+  assert.equal(placeholderFor({ provider: 'giphy', id: '1' } as Gif, loaded, AT), null);
+  for (const provider of ['klipy', 'finergifs']) assert.equal(placeholderFor({ provider, id: '1' } as Gif, undefined, AT), null, provider);
+});
+
+test('the used-up Clips check', () => {
+  assert.equal(clipsSpentText, 'Reopen Gifsmith to check Clips again.');
 });
