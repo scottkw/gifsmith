@@ -28,8 +28,7 @@ export function AccessibilityStatus(): $CancellablePromise<boolean> {
 
 /**
  * ApplyStartup runs once at launch: when the pref is on and the OS reports the login item off,
- * register it again. It never disables. Risk (A4): IsEnabled also reports "off" for an item the user
- * switched off in System Settings, so this re-registers it; verify natively what register does then.
+ * register it again, unless the user switched it off in System Settings. It never disables.
  */
 export function ApplyStartup(): $CancellablePromise<void> {
     return $Call.ByID(4042654710);

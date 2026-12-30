@@ -292,15 +292,6 @@ func (s *Store) Clear() error {
 	return nil
 }
 
-// Remove deletes one staged entry of Dir; Dir itself and anything outside it are refused.
-func (s *Store) Remove(dir string) error {
-	rel, err := filepath.Rel(s.Dir, dir)
-	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
-		return ErrNotAllowed
-	}
-	return os.RemoveAll(filepath.Join(s.Dir, rel))
-}
-
 func (s *Store) removeExcept(keepDir string) error {
 	ents, err := os.ReadDir(s.Dir)
 	if err != nil {
