@@ -52,7 +52,7 @@
   import { flatItems, moveSectioned, sections } from './lib/library';
   import { placeInDetails, placeMenu } from './lib/popover';
   import { actionFor, colsFor, shortLabel, skeletonCount, tileHeight } from './lib/prefs';
-  import { CHIP_MAX, SAVE_IDLE_MS, chipsVisible, shouldSave } from './lib/searches';
+  import { SAVE_IDLE_MS, chipsVisible, shouldSave, suggestions } from './lib/searches';
   import { applyTheme } from './lib/theme';
   import { CLIPS_ACCESS_MAILTO, LIBRARY_TABS, SLOTS, libraryTab, slotById, type LibraryId, type SlotId } from './lib/providers';
   import ActionMenu from './components/ActionMenu.svelte';
@@ -201,15 +201,15 @@
       statuses !== null &&
       (!statuses[active]?.configured || cur.err?.kind === 'key_rejected' || cur.err?.kind === 'key_missing'),
   );
-  // Recent-search chips (D-12): provider tab, empty box, no setup or Clips card. chip = keyboard selection.
+  // Recent-search chips (D-12, SRCH-10): provider tab, no setup or Clips card, the past searches
+  // matching the box. chip = keyboard selection.
   const chips = $derived(
     chipsVisible({
       tab: libTab ?? 'provider',
-      query,
       card: card || (active === 'clips' && !clipsEnabled),
       searches: library?.searches[active],
     })
-      ? library!.searches[active].slice(0, CHIP_MAX)
+      ? suggestions(query, library!.searches[active])
       : [],
   );
   let chip = $state(-1);
@@ -467,8 +467,7 @@
     } catch {
       return;
     }
-    const n = Math.min(library.searches[active]?.length ?? 0, CHIP_MAX);
-    chip = Math.min(chip, n - 1);
+    chip = Math.min(chip, chips.length - 1); // the chips that are shown, not every saved search
     if (chip < 0 && gridShown) selected = 0;
   }
 
@@ -686,7 +685,11 @@
         // Show in Finder while the download toast is up; otherwise captured and ignored (never reloads).
         if (toastAction?.hint === '⌘R') runToastAction();
         return;
-      // 'tab': bound, no effect; slot1–slot4: onMainKeydown.
+      case 'tab':
+        // SRCH-11: runs the chosen chip, else the first. Never on a held key: each run is a request.
+        if (!e.repeat && !e.shiftKey && !detail && query.trim() && chips.length) runChip(chips[Math.max(chip, 0)]);
+        return;
+      // slot1–slot4: onMainKeydown.
     }
   }
 

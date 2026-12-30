@@ -3,7 +3,8 @@
 // Headless only, fixture keys only. The server build keeps searches.json in bin/uat-config (wiped by
 // the smoke script each run), never the user's Application Support folder.
 // A search is saved after 1.5 s without typing when it found something, or at once when a GIF from
-// it is copied; an empty box shows the provider's saved searches as chips that rerun from the keyboard.
+// it is copied; the provider's saved searches show as chips that rerun from the keyboard: the newest
+// with an empty box, those containing the text otherwise (more in 23-suggestions.js).
 const page = await browser.newPage();
 const fail = (msg) => {
   throw new Error("UAT FAIL: " + msg);
@@ -57,7 +58,7 @@ if ((await active()) !== "chip-0") fail("↓ on a chip with no grid moved");
 await input.press("Enter");
 await page.locator("#tile-0[aria-selected=true] img").waitFor({ timeout: 10000 });
 if ((await input.inputValue()) !== "office") fail("rerun query " + (await input.inputValue()));
-if (await row.count()) fail("chip row shown with a query");
+if (await row.count()) fail("chip row shown for its own search");
 
 // 2. D-20: a search with no results is never saved.
 await searchAndIdle("empty", ".view .message");
@@ -110,13 +111,17 @@ if ((await page.locator("footer .center").innerText()).trim()) fail("removal sho
 if (await input.inputValue()) fail("⌘⌫ edited the input");
 await input.press("ArrowDown");
 if ((await active()) !== "tile-0") fail("↓ from a chip: " + (await active()));
-// Typing clears the chip selection and the row hides once the query is non-empty.
+// Typing clears the chip selection; the row hides when nothing matches and shows what does.
 await input.press("ArrowUp");
 if ((await active()) !== "chip-0") fail("↑ again");
 await input.press("a");
 if ((await input.inputValue()) !== "a") fail("typed value " + (await input.inputValue()));
-if (await row.count()) fail("chip row shown after typing");
+if (await row.count()) fail("chip row shown with no match");
 if ((await active()) === "chip-0") fail("chip still selected after typing");
+await input.fill("do");
+await row.waitFor({ timeout: 5000 });
+const forDo = await chips.evaluateAll((els) => els.map((el) => el.title));
+if (JSON.stringify(forDo) !== JSON.stringify(["dogs"])) fail("chips for do " + JSON.stringify(forDo));
 await clear();
 await row.waitFor({ timeout: 5000 });
 
