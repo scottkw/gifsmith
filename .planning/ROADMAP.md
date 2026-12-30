@@ -45,7 +45,7 @@
   1. On Wails v3.2.0, the user repeats the v1.0 native checks and they pass: hotkey and typing with the previous app still focused, showing over a full-screen app, click-away and Esc, copy, ⌘Enter paste, tray menu, hotkey rebind and launch at login.
   2. The user can switch tabs or keep typing while a search is running and never sees a cancelled-search error (`scripts/uat/18-backstops.js` passes 20 runs in a row).
   3. With Settings open, turning Gifsmith's login item on or off in System Settings updates the launch-at-login checkbox. After rebinding the Open hotkey, the setup card shows the new one.
-  4. The user can copy, paste, square-crop and download a Klipy GIF as a file with the same keys and menu rows as GIPHY. No message or setting says Klipy files are unavailable, and staged Klipy files are still deleted promptly.
+  4. The user can copy, paste, square-crop and download a Klipy GIF as a file with the same keys and menu rows as GIPHY. No message or setting says Klipy files are unavailable, and staged Klipy files are deleted when GIPHY's are: on the next copy, at launch or at quit (changed 2026-12-29 from "still deleted promptly", so a second paste works as with GIPHY).
   5. Klipy items marked as ads show an "Ad" label and stay where Klipy put them.
 **Plans:** 6/7 plans executed
 Plans:
@@ -98,7 +98,7 @@ Plans:
 - **Plan 1 is the go/no-go spike.** A throwaway build drags one local GIF and one local MP4 out of the panel, and the user drops them into the target apps. No other drag code is written until the user records a go.
 - Fallbacks, in order: read the original mouse event (Wails' stored one or our own monitor), make the panel transparent instead of hiding it, drag from the Details pane only, drop the feature. The last two do not meet DRAG-01 as written, so they need the user's decision.
 - `HideOnFocusLost` stays on. A `RegisterHook` on `WindowLostFocus` that cancels only during a drag holds it back. This was checked in the beta.30 source; check it again on 3.2.0. Ignore the places in the research that turn the option off.
-- Drags use their own staging folder, so they never delete the clipboard's file. Klipy drag files are deleted promptly, but must last long enough for the target app to read them and for the quick second drag in criterion 4.
+- Drags use their own staging folder, so they never delete the clipboard's file. Klipy drag files follow the same rule as GIPHY ones (changed 2026-12-29), and must last long enough for the target app to read them and for the quick second drag in criterion 4.
 - The user's GIPHY key is not approved for Clips, so Clips drag can only be checked natively with a local MP4.
 **Research flag**: Highest care. Starting an AppKit drag from a panel that never takes focus is unproven.
 
