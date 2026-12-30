@@ -2,19 +2,19 @@
 gsd_state_version: "1.0"
 milestone: v1.1
 milestone_name: Drag & Discover
-current_phase: 5
+current_phase: 05
 current_phase_name: Stable Base & Klipy File Actions
 status: executing
-stopped_at: Phase 5 UI-SPEC approved
-last_updated: "2026-12-30T01:16:42.569Z"
+stopped_at: Completed 05-01-PLAN.md
+last_updated: "2026-12-30T01:26:26.047Z"
 last_activity: 2026-12-29
-last_activity_desc: v1.1 roadmap created (5 phases, 30 of 30 requirements mapped)
-state_head: fd7fad309883f060b2882c9b82fb047b34d32997
+last_activity_desc: Phase 05 execution started
+state_head: 2566e3468c7786ff9a8a0adb8c51e61b6c4dae69
 progress:
   total_phases: 5
   completed_phases: 0
   total_plans: 7
-  completed_plans: 0
+  completed_plans: 1
   percent: 0
 ---
 
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-29)
 
 **Core value:** Hotkey → type → Enter puts the right GIF on the clipboard (or into the frontmost app) in seconds, without Raycast.
-**Current focus:** Phase 5: Stable Base & Klipy File Actions (milestone v1.1 Drag & Discover, Phases 5–9)
+**Current focus:** Phase 05 — Stable Base & Klipy File Actions
 
 ## Current Position
 
-Phase: 5 (Stable Base & Klipy File Actions) — READY TO EXECUTE
-Plan: Not planned yet
+Phase: 05 (Stable Base & Klipy File Actions) — EXECUTING
+Plan: 2 of 7
 Status: Ready to execute
-Last activity: 2026-12-29 — v1.1 roadmap created (5 phases, 30 of 30 requirements mapped)
+Last activity: 2026-12-29 — Phase 05 execution started
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -87,6 +87,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 04 P05 | 12 min | 4 tasks | 27 files |
 | Phase 4 P06 | 25min | 3 tasks | 3 files |
 | Phase 04 P08 | 91min | 3 tasks | 9 files |
+| Phase 05 P01 | 9 min | 2 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -188,6 +189,8 @@ Recent decisions affecting current work:
 - [v1.1 Roadmap]: Info findings still open from the Phase 2 and 3 reviews (up to 16) are added to Phase 9 as FIXS-05 (user, 2026-12-29)
 - [v1.1 Roadmap]: Suggestions come only from local past searches; no provider suggestion endpoints
 - [v1.1 Roadmap]: Drag starts with a user-run go/no-go spike as the first plan of Phase 6. HideOnFocusLost stays on; a WindowLostFocus RegisterHook cancels it only during a drag (checked in beta.30 source, re-check on 3.2.0)
+- [Phase 05]: 05-01: Wails v3.2.0 pinned (go 1.26.0, toolchain go1.27.5) in one commit, dfed2b6; this replaces the beta.30 pin
+- [Phase 05]: 05-01: tray keeps two Open Gifsmith items toggled with SetHidden, because RemoveAccelerator crashes Wails 3.2.0 (wailsapp/wails#6893); wails3 3.2.0 writes its version to stderr
 
 ### Pending Todos
 
@@ -228,9 +231,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-30T00:01:45.865Z
-Stopped at: Phase 5 UI-SPEC approved
-Resume file: .planning/phases/05-stable-base-klipy-file-actions/05-UI-SPEC.md
+Last session: 2026-12-30T01:26:26.013Z
+Stopped at: Completed 05-01-PLAN.md
+Resume file: None
 
 ## Operator Next Steps
 
