@@ -528,11 +528,12 @@
   // Reads the saved lists (local files only). The selected item stays selected when it is still there.
   async function refreshLibrary(want?: string) {
     const seq = ++libSeq;
+    const from = selected;
     reading = true;
     const slow = setTimeout(() => (libSlow = true), LIBRARY_SKELETON_MS);
     try {
       const snap = await loadLibrary();
-      if (seq === libSeq) applyLibrary(snap, want);
+      if (seq === libSeq) applyLibrary(snap, selected === from ? want : undefined); // moved meanwhile: stay there
     } catch {
       // Go never fails Load (unreadable files are named in the snapshot); a dead bridge shows the load error.
       if (seq === libSeq && !library) library = { favorites: [], recents: [], searches: {}, unreadable: ['favorites', 'recents'], canUndo: false };

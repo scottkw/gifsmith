@@ -15,6 +15,7 @@ const errors = [];
 // $Call.ByID numbers from frontend/bindings.
 const DETAILS = 1694078136;
 const SEARCH = 3209641698;
+const LOAD = 833687807; // LibraryService.Load
 // ActionService Copy, CopySquare, CopyText, Paste, PasteSquare, PasteText.
 const COPIES = [1012912345, 4162051114, 1904424890, 1552752055, 3482571520, 228149936];
 const SERVICES = "/bindings/gifsmith/internal/services/index.ts";
@@ -36,6 +37,7 @@ const PATCH = `(() => {
     uat.calls.push(id);
     if (${JSON.stringify(COPIES)}.includes(id)) uat.copied.push([id, body.args[0].query ?? ""]);
     if (id === ${SEARCH} && uat.holdSearch) await new Promise((resolve) => uat.held.push(resolve));
+    if (id === ${LOAD} && uat.holdLoad) await new Promise((resolve) => uat.held.push(resolve));
     if (id === ${DETAILS}) {
       const [p, ids] = body.args;
       uat.asked.push([p, ids]);
@@ -652,6 +654,18 @@ await recentsTab();
 await loaded(2);
 await settle();
 eq(await asked(), [["giphy", ["giphy-31", "giphy-30"]]], "lookups for a list that changed since it was read");
+
+console.log("part 15");
+// 15. An arrow key before the list has been read again keeps its selection when the list lands.
+await page.keyboard.press("Meta+1");
+await page.evaluate("window.uat.holdLoad = true");
+await recentsTab();
+await input.press("ArrowRight");
+await page.locator("#tile-1[aria-selected=true]").waitFor({ timeout: 5000 });
+eq(await page.evaluate("window.uat.held.length"), 1, "held library reads");
+await page.evaluate("window.uat.holdLoad = false; window.uat.held.splice(0).forEach((r) => r())");
+await settle();
+eq(await page.locator(".tile[aria-selected=true]").getAttribute("id"), "tile-1", "selected after the list was read");
 
 if (errors.length) fail("page errors: " + errors.join("; "));
 console.log("UAT OK");
