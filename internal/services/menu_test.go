@@ -55,6 +55,8 @@ func TestMenuRowsName(t *testing.T) {
 	for _, c := range []struct{ name, want string }{
 		{" good\n\nmorning\tto   you\r\n", "good morning to you · 15:00"},
 		{"x\x00y\x1bz\u007fw", "x y z w · 15:00"},
+		// Bidirectional controls would reorder the rest of the row, the time and Ad included.
+		{"a\u202eb\u2066c\u2069\u200fd\u061ce", "a b c d e · 15:00"},
 		{"\xff\xfeok\xc3", "\ufffdok\ufffd · 15:00"},
 		{" \n\t ", "15:00"},
 		{a(40), a(40) + " · 15:00"},

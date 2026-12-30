@@ -58,7 +58,7 @@ func MenuRows(entries []MenuEntry, now time.Time) []MenuRow {
 // exception on a title that is not valid UTF-8.
 func menuName(s string) string {
 	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
 			return ' '
 		}
 		return r
