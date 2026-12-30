@@ -1,10 +1,13 @@
 package services
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
 	"unicode"
+
+	"gifsmith/internal/library"
 )
 
 // menuNameRunes is the longest name in a menu bar Recents row; AppKit does not shorten menu items.
@@ -73,4 +76,10 @@ func menuTime(at, now time.Time) string {
 		return at.Format("Jan 2, 15:04")
 	}
 	return at.Format("Jan 2, 2006, 15:04")
+}
+
+func menuRecents(library.Snapshot, time.Time) ([]MenuGroup, string) { return nil, "" }
+
+// RunMenuRecents is a stub.
+func RunMenuRecents(context.Context, func() library.Snapshot, <-chan struct{}, func() time.Time, func([]MenuGroup, string)) {
 }

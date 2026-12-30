@@ -82,6 +82,8 @@ type Store struct {
 	Dir   string
 	Allow func(provider.ID, *url.URL) bool // the staging media allowlist
 	Now   func() time.Time                 // nil means time.Now
+	// Changed gets a signal after a change to a list; make it with room for one. Nil is fine.
+	Changed chan struct{}
 
 	mu       sync.Mutex
 	fav, rec list
