@@ -1,7 +1,7 @@
 // dev-browser UAT (QuickJS sandbox, Playwright Page API). Run via:
 //   bash scripts/smoke-browser-loop.sh --uat scripts/uat/23-suggestions.js
 // Headless only, fixture keys only. Past searches as chips while typing (SRCH-10) and Tab running
-// the first one (SRCH-11). Searches are seeded through the binding and read again with panel:show;
+// the first one (SRCH-11), what the row shows, and when a chip selection ends. Searches are seeded through the binding and read again with panel:show;
 // bound calls are counted (and Load held) by a fetch wrapper inside the page.
 const page = await browser.newPage();
 const fail = (msg) => {
@@ -12,16 +12,18 @@ page.on("pageerror", (e) => errors.push(String(e)));
 
 // $Call.ByID numbers from frontend/bindings.
 const SEARCH = 3209641698;
+const LOAD = 833687807; // LibraryService.Load
 
 await page.setViewportSize({ width: 720, height: 480 });
 await page.goto("http://127.0.0.1:9245/");
 await page.locator("section.content[aria-busy=false]").waitFor({ timeout: 10000 });
 await page.evaluate(`(() => {
   const real = window.fetch.bind(window);
-  const uat = (window.uat = { searches: [] });
+  const uat = (window.uat = { searches: [], hold: 0, held: [] }); // hold: the methodID whose calls wait
   window.fetch = async (url, init) => {
     const call = String(url).includes("/wails/runtime") ? JSON.parse(init.body).args : null;
     if (call?.methodID === ${SEARCH}) uat.searches.push({ p: call.args[0], q: call.args[1], t: performance.now() });
+    if (call && call.methodID === uat.hold) await new Promise((r) => uat.held.push(r));
     return real(url, init);
   };
 })()`);
@@ -196,6 +198,167 @@ await page.keyboard.press("Meta+6");
 if (await row.count()) fail("chips on Recents");
 await page.keyboard.press("Meta+5");
 if (await row.count()) fail("chips on Favorites");
+
+// 9. What matched is bold, and the first chip says Tab runs it without looking selected.
+await provider("Meta+1", "Search GIPHY");
+// Leaves exactly these saved searches (newest first) on GIPHY and in the page.
+const only = async (list) => {
+  await clear(); // first: an edit cancels the idle save still pending for the box
+  await page.evaluate(`import('/bindings/gifsmith/internal/services/index.ts').then(async ({ LibraryService: l }) => {
+    for (const q of (await l.Load()).searches.giphy ?? []) await l.RemoveSearch('giphy', q);
+    for (const q of ${JSON.stringify([...list].reverse())}) await l.SaveSearch('giphy', q);
+  })`);
+  await panelShow();
+  await wantChips(list.slice(0, 8), "seeded");
+  await tile0();
+};
+const css = (loc, props) => loc.evaluate((el, ps) => ps.map((p) => getComputedStyle(el)[p]), props);
+await only(["cats", "cat typing"]);
+await page.mouse.move(0, 0);
+const hinted = () => chips.evaluateAll((els) => els.map((el) => [el.getAttribute("aria-keyshortcuts"), el.innerText.includes("⇥")]));
+same(await hinted(), [[null, false], [null, false]], "Tab hint with an empty box");
+await input.pressSequentially("CA", { delay: 30 });
+await wantChips(["cats", "cat typing"], "typed CA");
+same(await hinted(), [["Tab", true], [null, false]], "Tab hint with text");
+const first = chips.first();
+same(await first.locator("b").innerText(), "ca", "bold part");
+const [textColor] = await css(input, ["color"]);
+const [secondary] = await css(first, ["color"]);
+if (textColor === secondary) fail("--text and --text-secondary resolve to the same colour");
+same(await css(first.locator("b"), ["fontWeight", "color", "backgroundColor"]), ["600", textColor, "rgba(0, 0, 0, 0)"], "bold style");
+same(await css(first.locator(".label"), ["color"]), [secondary], "rest of the label");
+const look = ["outlineStyle", "outlineWidth", "backgroundColor", "color"];
+same(await css(first, look), await css(chips.nth(1), look), "the Tab target looks different");
+const hint = first.locator(".label + [aria-hidden=true]");
+same(await css(hint, ["fontSize", "color"]), ["12px", secondary], "⇥ style");
+const gap = (await hint.boundingBox()).x - (await first.locator(".label").boundingBox()).x - (await first.locator(".label").boundingBox()).width;
+if (Math.abs(gap - 4) > 0.5) fail("⇥ gap " + gap);
+same(await first.getAttribute("aria-label"), "Search again for cats", "accessible name");
+await saveScreenshot(await page.screenshot(), "gifsmith-23-suggestions.png");
+await tile0();
+await input.press("ArrowUp");
+same(await active(), "chip-0", "↑ onto a chip");
+same(await hinted(), [[null, false], [null, false]], "Tab hint with a chip selected");
+same(await css(first, ["outlineStyle", "outlineWidth"]), ["solid", "2px"], "ring");
+same(await first.getAttribute("aria-label"), "Search again for cats", "accessible name when selected");
+
+// 10. A chip selection ends on any edit, and ↵ then has a tile to act on.
+const select = async () => {
+  await tile0();
+  await input.press("ArrowUp");
+  same(await active(), "chip-0", "↑ onto a chip");
+};
+const ended = async (what, tile = "tile-0") => {
+  await page.waitForTimeout(100);
+  same(await active(), tile, what + ": selection");
+  same(await row.locator("[aria-selected=true]").count(), 0, what + ": chips still selected");
+  same(await page.locator(`#${tile}`).getAttribute("aria-selected"), "true", what + ": tile not selected");
+};
+const enterCopies = async (what, q) => {
+  await input.press("Enter");
+  await page.locator("footer .center.success", { hasText: "Copied" }).waitFor({ timeout: 10000 });
+  same(await input.inputValue(), q, what + ": ↵ ran a chip");
+};
+await only(["cats", "cat typing"]);
+await input.pressSequentially("ca", { delay: 30 });
+await page.waitForTimeout(800);
+await select();
+await input.press("t");
+await ended("a typed character");
+await page.waitForTimeout(800);
+await select();
+await input.press("Backspace");
+await ended("Backspace");
+await page.waitForTimeout(800);
+await select();
+await input.evaluate((el) => el.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true })));
+await ended("a composition update");
+await enterCopies("after an edit", "ca");
+
+// A new result set: the reply is held until a chip is selected over the old grid.
+await only(["cats", "cat typing"]);
+await page.evaluate(`window.uat.hold = ${SEARCH}`);
+await input.pressSequentially("cat", { delay: 30 });
+await page.waitForFunction("window.uat.held.length === 1", null, { timeout: 5000 });
+await select();
+await page.evaluate("window.uat.hold = 0; window.uat.held.splice(0).forEach((r) => r())");
+await page.locator("header .busy").waitFor({ state: "detached", timeout: 10000 });
+await ended("a new result set");
+
+// A click or a right-click on a tile.
+await only(["cats", "cat typing"]);
+await input.pressSequentially("ca", { delay: 30 });
+await page.waitForTimeout(800);
+await select();
+await page.locator("#tile-2").click();
+await ended("a click", "tile-2");
+await enterCopies("after a click", "ca");
+await input.press("ArrowLeft");
+await input.press("ArrowLeft");
+await select();
+await page.locator("#tile-1").click({ button: "right" });
+await page.locator("[role=dialog]").waitFor({ timeout: 3000 });
+await ended("a right-click", "tile-1");
+await page.keyboard.press("Escape");
+await enterCopies("after a right-click", "ca");
+
+// The chosen search moves (the library is read again after ↑), or stays where it was.
+const reread = async (move) => {
+  await only(["cats", "cat typing"]);
+  await page.evaluate(`window.uat.hold = ${LOAD}`);
+  if (move) await save("giphy", "dogs");
+  await panelShow();
+  await page.waitForFunction("window.uat.held.length === 1", null, { timeout: 5000 });
+  await select();
+  await input.press("ArrowRight");
+  await page.evaluate("window.uat.hold = 0; window.uat.held.splice(0).forEach((r) => r())");
+};
+await reread(false);
+await page.waitForTimeout(300);
+same(await active(), "chip-1", "an unchanged library ended the selection");
+await reread(true);
+await wantChips(["dogs", "cats", "cat typing"], "after the reread");
+await ended("a moved search");
+
+// 11. ⌘⌫ on a filtered row keeps to the chips that are shown.
+await only(["dogs", "cats", "cat typing"]);
+await input.pressSequentially("ca", { delay: 30 });
+await page.waitForTimeout(800);
+await select();
+await input.press("ArrowRight");
+await input.press("Meta+Backspace");
+await wantChips(["cats"], "after ⌘⌫");
+same(await active(), "chip-0", "selection after ⌘⌫ on the last shown chip");
+await input.press("Meta+Backspace");
+await row.waitFor({ state: "detached", timeout: 5000 });
+await ended("⌘⌫ on the only chip");
+
+// 12. Eight long searches: sideways scroll, back to the start when the box changes.
+const long = Array.from({ length: 8 }, (_, i) => `long search number ${i} ${"wide ".repeat(8)}end`);
+await only(long);
+await input.pressSequentially("lon", { delay: 30 });
+await wantChips(long, "long searches");
+const scroll = () => row.evaluate((el) => [el.scrollLeft, el.scrollWidth > el.clientWidth]);
+await row.evaluate((el) => void (el.scrollLeft = 100000));
+const [end, overflows] = await scroll();
+if (!overflows || !end) fail("the row does not scroll sideways");
+await input.press("g");
+await page.waitForTimeout(100);
+await wantChips(long, "long searches after g");
+same((await scroll())[0], 0, "scrollLeft after a change");
+const label = first.locator(".label");
+same(await label.evaluate((el) => [el.clientWidth <= 160, el.scrollWidth > el.clientWidth]), [true, true], "ellipsis");
+same([await first.getAttribute("title"), await first.getAttribute("aria-label")], [long[0], "Search again for " + long[0]], "full text");
+
+// 13. The row is there only while something matches.
+await only(["cats"]);
+const layout = [];
+for (const c of ["c", "a", "t", "x", "y"]) {
+  await input.press(c);
+  await page.waitForTimeout(100);
+  layout.push([await row.count(), Math.round((await page.locator(".view").boundingBox()).height)]);
+}
+same(layout, [[1, 332], [1, 332], [1, 332], [0, 364], [0, 364]], "row and .view height while typing catxy");
 
 if (errors.length) fail("page error: " + errors[0]);
 console.log("UAT OK");

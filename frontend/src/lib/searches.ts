@@ -22,6 +22,16 @@ export function suggestions(query: string, saved: string[]): string[] {
     .slice(0, CHIP_MAX);
 }
 
+// The label cut around the first occurrence of the typed text, ignoring case, for the bold part.
+export function matchOf(label: string, query: string): [before: string, match: string, after: string] {
+  const q = query.trim().toLowerCase();
+  const low = label.toLowerCase();
+  const i = q ? low.indexOf(q) : -1;
+  // Lower-casing can lengthen a string (İ): its indexes would no longer fit the label.
+  if (i < 0 || low.length !== label.length) return [label, '', ''];
+  return [label.slice(0, i), label.slice(i, i + q.length), label.slice(i + q.length)];
+}
+
 // D-13/D-20: saved after 1.5 s without typing, and only when the search found something.
 export function shouldSave(s: { sinceKeyMs: number; firstPageItems: number; query: string }): boolean {
   return s.sinceKeyMs >= SAVE_IDLE_MS && s.firstPageItems >= 1 && [...s.query.trim()].length >= 2;

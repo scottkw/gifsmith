@@ -1,23 +1,39 @@
 <script lang="ts">
-  // Recent-search chips (UI-SPEC "Recent-search chip row", D-12): shown above the grid while the box
-  // is empty. Keyboard selection lives in App (the input's aria-activedescendant); hover never moves it.
+  // Recent-search chips (UI-SPEC "Recent-search chip row", D-12, SRCH-10): the past searches matching
+  // the box, above the grid. Keyboard selection lives in App (the input's aria-activedescendant);
+  // hover never moves it.
+  import { untrack } from 'svelte';
+  import { matchOf } from '../lib/searches';
+
   let {
     searches,
+    query,
     selected,
     onrun,
   }: {
     searches: string[];
+    query: string; // the box, for the bold part and the Tab hint
     selected: number; // -1 = none
     onrun: (q: string) => void;
   } = $props();
 
+  // With text in the box and no chip selected, Tab runs the first one.
+  const tabTarget = $derived(query.trim() && selected < 0 ? 0 : -1);
+  let row: HTMLDivElement;
+
+  // New matches start at the left, where the Tab target is.
+  $effect(() => {
+    searches;
+    if (untrack(() => selected) < 0) row.scrollLeft = 0;
+  });
   $effect(() => {
     document.getElementById(`chip-${selected}`)?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
   });
 </script>
 
-<div class="chips" role="listbox" aria-label="Recent searches">
+<div class="chips" role="listbox" aria-label="Recent searches" bind:this={row}>
   {#each searches as q, i (q)}
+    {@const [before, match, after] = matchOf(q, query)}
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <div
       class="chip"
@@ -26,6 +42,7 @@
       tabindex="-1"
       aria-selected={i === selected}
       aria-label="Search again for {q}"
+      aria-keyshortcuts={i === tabTarget ? 'Tab' : undefined}
       title={q}
       onclick={() => onrun(q)}
     >
@@ -33,7 +50,10 @@
         <circle cx="8" cy="8" r="6.25" />
         <path d="M8 4.75V8l2.25 1.5" />
       </svg>
-      <span class="label">{q}</span>
+      <span class="label">{before}<b>{match}</b>{after}</span>
+      {#if i === tabTarget}
+        <span aria-hidden="true">⇥</span>
+      {/if}
     </div>
   {/each}
 </div>
@@ -92,5 +112,9 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  b {
+    font-weight: 600;
+    color: var(--text);
   }
 </style>

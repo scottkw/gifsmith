@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chipsVisible, shouldSave, suggestions, CHIP_MAX } from './searches.ts';
+import { chipsVisible, shouldSave, suggestions, matchOf, CHIP_MAX } from './searches.ts';
 
 const base = { tab: 'provider' as const, card: false, searches: ['cats'] };
 
@@ -45,4 +45,17 @@ test('suggestions: at most 8, and the order is settled before the cap', () => {
   const got = suggestions('cat', saved);
   assert.equal(got.length, CHIP_MAX);
   assert.deepEqual(got, ['cat flap', ...saved.slice(0, 7)]);
+});
+
+test('matchOf cuts the label at the first occurrence, ignoring case', () => {
+  assert.deepEqual(matchOf('My Cat', 'cat'), ['My ', 'Cat', '']);
+  assert.deepEqual(matchOf('cat cat', ' CAT '), ['', 'cat', ' cat']);
+  assert.deepEqual(matchOf('cats', ''), ['cats', '', '']);
+  assert.deepEqual(matchOf('cats', '   '), ['cats', '', '']);
+  assert.deepEqual(matchOf('cats', 'dog'), ['cats', '', '']);
+});
+
+test('matchOf returns the label whole when lower-casing changes its length', () => {
+  assert.equal('İx'.toLowerCase().length, 3);
+  assert.deepEqual(matchOf('İx', 'x'), ['İx', '', '']);
 });

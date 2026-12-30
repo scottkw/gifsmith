@@ -289,7 +289,7 @@
     Events.On('panel:show', () => {
       clearTimeout(hideTimer); // a copy just before this show must not hide the panel again (02 IN-07)
       menuOpen = detailsOpen = false; // never reopen on their own
-      chip = -1;
+      endChip();
       now = Date.now();
       // A toast with an action (the download toast) outlives a hide inside its 5 s: a TCC prompt can hide the panel.
       if (!keepStatus && !toastAction) setStatus('');
@@ -355,7 +355,9 @@
   // selection clamps, which lands on the next item in flat order, else the previous one.
   function applyLibrary(snap: Library, want?: string) {
     const prev = want ?? (libTab && items[selected] ? keyOf(items[selected]) : '');
+    const held = chips[chip];
     library = snap;
+    if (chips[chip] !== held) endChip(); // the chosen search moved or went
     if (!libTab) return;
     const i = libItems.findIndex((g) => keyOf(g) === prev);
     selected = i >= 0 ? i : Math.min(Math.max(selected, 0), libItems.length - 1);
@@ -418,12 +420,25 @@
     return [...q].length >= 2 ? q : '';
   }
 
+  // Ends a chip selection: ↵ acts on a GIF again (with no grid, nothing is selected).
+  function endChip() {
+    if (chip < 0) return;
+    chip = -1;
+    if (gridShown) selected = 0;
+  }
+
+  // A click or right-click on a tile: the chip selection ends and that tile is selected.
+  function pick(i: number) {
+    chip = -1;
+    select(i);
+  }
+
   // No search while an IME composition is open; compositionend calls this again.
   function onInput(e?: Event) {
+    endChip(); // any edit, composition updates included
     if ((e as InputEvent | undefined)?.isComposing) return;
     clearTransient();
     clearTimeout(timer);
-    chip = -1;
     lastKeyAt = Date.now();
     savedKey = '';
     clearTimeout(saveTimer);
@@ -572,6 +587,7 @@
     s.err = null;
     s.status = !page ? 'idle' : s.items.length ? 'ready' : 'empty';
     if (p === active) {
+      endChip();
       selected = s.items.length ? 0 : -1;
       menuOpen = detailsOpen = false; // its item is gone
     }
@@ -766,7 +782,7 @@
   // P15: right-click on a tile selects it and opens the menu beside it (Details: in its Details spot).
   async function contextMenu(i: number) {
     if (menuOpen) closeMenu();
-    if (i >= 0) select(i);
+    if (i >= 0) pick(i);
     await tick();
     toggleMenu();
   }
@@ -1030,7 +1046,7 @@
       </div>
     {/if}
     {#if chips.length}
-      <RecentSearches searches={chips} selected={chip} onrun={runChip} />
+      <RecentSearches searches={chips} {query} selected={chip} onrun={runChip} />
     {/if}
     <div class="view">
       {#if libTab}
@@ -1142,7 +1158,7 @@
             paging={cur.paging}
             pagingNote={pageView?.note}
             pagingRetry={pageView?.state?.tryAgain ?? true}
-            onselect={select}
+            onselect={pick}
             onmenu={contextMenu}
             oncopy={(i) => {
               select(i);
