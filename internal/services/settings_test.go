@@ -1561,3 +1561,26 @@ func must[T any](v T, err error) T {
 	}
 	return v
 }
+
+// FIXS-01: a call the webview cancelled must not come back as an error.
+func TestSearchCancelledIsNotAnError(t *testing.T) {
+	f := newSettings(t, "")
+	ctx := context.Background()
+	// Straight into the store: SaveKey would start the Clips probe itself.
+	if err := f.store.Set("giphy", "uat-key-123"); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.Keys.Load()
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	p, err := f.gifs.Search(cancelled, "giphy", "dwight", "")
+	if err != nil || !reflect.DeepEqual(p, provider.Page{}) {
+		t.Errorf("cancelled Search = %+v, %v; want an empty page and no error", p, err)
+	}
+	if n := f.probes.Load(); n != 0 {
+		t.Errorf("cancelled Search started %d Clips probes, want 0", n)
+	}
+	if _, err := f.gifs.Search(ctx, "giphy", "boom", ""); err == nil {
+		t.Error("Search with a live context swallowed a provider error")
+	}
+}
