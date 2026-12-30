@@ -404,6 +404,9 @@ func (s *Store) load() error {
 	for _, f := range p.Normalize() {
 		log.Printf("settings: reset %s to default", f)
 	}
+	if s.unreadable && err == nil { // theme, hotkeys and login item were applied from defaults at launch
+		log.Print("settings: settings.json reads again; relaunch Gifsmith to apply all of it")
+	}
 	s.p, s.unreadable = p, false
 	return nil
 }

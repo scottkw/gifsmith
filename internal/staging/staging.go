@@ -38,6 +38,8 @@ var (
 const (
 	defaultMax   = 50 << 20
 	fetchTimeout = 45 * time.Second
+	partPattern  = ".gifsmith-*.part" // Save's temp file
+	stalePartAge = time.Hour          // far past fetchTimeout: no download still owns it
 	slugMax      = 80
 )
 
@@ -112,12 +114,13 @@ func (s *Store) put(key, name string, fill func(*os.File) error) (string, error)
 // path. It never overwrites, never creates dir, and never leaves a partial file under a final name:
 // the body goes to a hidden temp file that os.Link claims under the first free name.
 func (s *Store) Save(ctx context.Context, g provider.Gif, dir string, hide bool) (string, error) {
+	removeStaleParts(dir)
 	body, ext, done, err := s.media(ctx, g, s.limit()) // validated before anything exists in dir
 	if err != nil {
 		return "", err
 	}
 	defer done()
-	f, err := os.CreateTemp(dir, ".gifsmith-*.part")
+	f, err := os.CreateTemp(dir, partPattern)
 	if err != nil {
 		return "", ErrFolder
 	}
@@ -152,6 +155,20 @@ func (s *Store) Save(ctx context.Context, g provider.Gif, dir string, hide bool)
 		}
 	}
 	return "", ErrFolder
+}
+
+// removeStaleParts deletes the temp files that a quit or crash mid-download left in dir. Best
+// effort: a failure here must not fail the download. Not filepath.Glob: dir may hold "[" or "*".
+func removeStaleParts(dir string) {
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if ok, _ := filepath.Match(partPattern, e.Name()); !ok || !e.Type().IsRegular() {
+			continue
+		}
+		if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > stalePartAge {
+			_ = os.Remove(filepath.Join(dir, e.Name()))
+		}
+	}
 }
 
 // FileStem is the download name without its extension: the title slug plus the id's

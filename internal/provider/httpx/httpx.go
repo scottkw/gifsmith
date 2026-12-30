@@ -21,7 +21,10 @@ import (
 
 var UserAgent = "Gifsmith/0.2"
 
-const maxBody = 8 << 20
+const (
+	maxBody       = 8 << 20
+	maxRetryAfter = 3600 // seconds; both vendors' rate windows are hourly
+)
 
 // GetJSON GETs rawURL and decodes a 2xx JSON body into v. A cancelled or expired
 // caller context comes back as ctx.Err() (not a provider failure, not logged).
@@ -69,14 +72,15 @@ func GetJSON(ctx context.Context, c *http.Client, p provider.ID, rawURL string, 
 	return s, nil
 }
 
-// retryAfter reads Retry-After as seconds or an HTTP-date; <=0, absent or garbage is 0 (unknown).
+// retryAfter reads Retry-After as seconds or an HTTP-date, at most maxRetryAfter; <=0, absent or
+// garbage is 0 (unknown).
 func retryAfter(h string, now time.Time) int {
 	h = strings.TrimSpace(h)
 	if n, err := strconv.Atoi(h); err == nil {
-		return max(n, 0)
+		return min(max(n, 0), maxRetryAfter)
 	}
 	if t, err := http.ParseTime(h); err == nil {
-		return max(int(t.Sub(now).Seconds()+0.999), 0)
+		return min(max(int(t.Sub(now).Seconds()+0.999), 0), maxRetryAfter)
 	}
 	return 0
 }

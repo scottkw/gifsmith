@@ -44,6 +44,8 @@ func TestGetJSONClassification(t *testing.T) {
 		{name: "200 json", status: 200, body: `{"ok":true}`},
 		{name: "429 seconds", status: 429, header: map[string]string{"Retry-After": "120"}, body: "{}", wantKind: provider.RateLimited, wantRetry: 120},
 		{name: "429 http-date", status: 429, header: map[string]string{"Retry-After": date90}, body: "{}", wantKind: provider.RateLimited, wantRetry: 90, retryTol: 1},
+		{name: "429 huge seconds capped", status: 429, header: map[string]string{"Retry-After": "10000000000"}, wantKind: provider.RateLimited, wantRetry: 3600},
+		{name: "429 far date capped", status: 429, header: map[string]string{"Retry-After": "Fri, 01 Jan 2100 00:00:00 GMT"}, wantKind: provider.RateLimited, wantRetry: 3600},
 		{name: "429 zero", status: 429, header: map[string]string{"Retry-After": "0"}, wantKind: provider.RateLimited},
 		{name: "429 negative", status: 429, header: map[string]string{"Retry-After": "-5"}, wantKind: provider.RateLimited},
 		{name: "429 garbage", status: 429, header: map[string]string{"Retry-After": "soon"}, wantKind: provider.RateLimited},
