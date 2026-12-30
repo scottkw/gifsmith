@@ -91,4 +91,6 @@ The plan sends failures to gap closure; these were small and were fixed on the b
 
 - 41 browser UAT scripts and the smoke loop pass
 - Go tests with -race, vet with the server tag, golangci-lint, go mod tidy, frontend tests and svelte-check pass
+- After `cacb871` (two small review fixes): the same set again; 02-keyboard failed once because the test compared the page too early, fixed in b79f41c and passed on four checkouts
+- Native re-check by the user on the build of `8706335`, because the crash fix changed the panel calls: Settings opens and closes, typing, Esc twice, click-away, Cmd+Return paste, over a full-screen app: all good
 - Log check: no API key in `bin/install-dev.log`; no build artifact left modified
