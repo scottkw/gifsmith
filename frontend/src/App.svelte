@@ -54,6 +54,7 @@
   import { buildActions, ON_PLACEHOLDER, type ActionId, type ActionRow } from './lib/actions';
   import { begin, fail, forget, isOld, land, needsLookup, onShow, resolve, toAsk, toRetry, type Details } from './lib/details';
   import { move, nearEnd, routeKey } from './lib/grid';
+  import { menuErrorText } from './lib/menuError';
   import { positionText } from './lib/preview';
   import { flatItems, moveSectioned, sections } from './lib/library';
   import { placeInDetails, placeMenu } from './lib/popover';
@@ -367,6 +368,7 @@
   function tryAgain() {
     const g = items[selected];
     if (!g || !unloaded?.tryAgain) return;
+    clearTransient(); // ↵ is the next keystroke after a menu copy error: the tile's state shows again
     const r = toRetry(saved, details, g);
     if (r.ids.length) lookup(r.provider, r.ids);
   }
@@ -473,6 +475,18 @@
       const { tab, wasVisible } = e.data as { tab: LibraryId; wasVisible: boolean };
       if (wasVisible && libTab === tab) hide();
       else switchLib(tab);
+    });
+    // A copy from the menu bar failed (MENU-03): Go shows the panel, then sends why. Recents, that
+    // entry, the reason. The data only picks an entry and a fixed text.
+    Events.On('panel:copy-error', (e) => {
+      const d = (e.data ?? {}) as Record<string, unknown>;
+      const text = (v: unknown) => (typeof v === 'string' ? v : '');
+      const num = (v: unknown) => (typeof v === 'number' ? v : undefined);
+      const failed = { provider: text(d.provider), id: text(d.id), kind: text(d.kind), status: num(d.status), retryAfterSec: num(d.retryAfterSec) };
+      if (!failed.provider || !failed.id) return;
+      query = '';
+      switchLib('recents', `${failed.provider}:${failed.id}`);
+      setStatus(menuErrorText(failed, Date.now()), 'error');
     });
     const [list, last] = await Promise.all([fetchProviders(), lastProvider().catch(() => '')]); // '' = GIPHY
     const st = byId(list);
@@ -694,8 +708,9 @@
     tick().then(() => card || input.focus()); // a setup card focuses its own key field
   }
 
-  // ⌘5 / ⌘6: the library renders from the saved snapshot; reloaded on every switch (D-09).
-  function switchLib(id: LibraryId) {
+  // ⌘5 / ⌘6: the library renders from the saved snapshot; reloaded on every switch (D-09). `want`
+  // (provider:id) is the entry to select; with '' or an entry that is gone, the first one.
+  function switchLib(id: LibraryId, want = '') {
     menuOpen = false;
     view = '';
     chip = -1;
@@ -707,7 +722,9 @@
       selected = firstPick();
     }
     reshow();
-    refreshLibrary(''); // '' = no item to keep: the first item of the fresh list
+    // The fresh list keeps the old position when `want` is gone, which would pick an unrelated GIF.
+    if (want) selected = libItems.length ? 0 : -1;
+    refreshLibrary(want);
     tick().then(() => input.focus());
   }
 
