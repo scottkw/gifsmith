@@ -2,39 +2,35 @@
 gsd_state_version: "1.0"
 milestone: v1.1
 milestone_name: Drag & Discover
-current_phase: 06
-current_phase_name: Drag-Out
-status: planning
-stopped_at: Phase 5 complete, ready to plan Phase 06
-last_updated: "2026-12-30T15:22:07.020Z"
+status: Awaiting next milestone
+stopped_at: Milestone v1.1 complete
+last_updated: "2026-12-30T20:12:39.979Z"
 last_activity: 2026-12-30
-last_activity_desc: Phase 5 complete, transitioned to Phase 06
-state_head: 1e04bee2e00464e89a3ccc7b11d15a952ed211af
+last_activity_desc: Milestone v1.1 completed and archived
+state_head: c25e81cd2512edda1e774168d331bf2f79997a77
 progress:
   total_phases: 5
-  completed_phases: 1
-  total_plans: 20
-  completed_plans: 7
-  percent: 20
+  completed_phases: 5
+  total_plans: 24
+  completed_plans: 24
+  percent: 100
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-29)
+See: .planning/PROJECT.md (updated 2026-12-30)
 
 **Core value:** Hotkey → type → Enter puts the right GIF on the clipboard (or into the frontmost app) in seconds, without Raycast.
-**Current focus:** Phase 05 — Stable Base & Klipy File Actions
+**Current focus:** none; v1.1 is shipped, the next milestone is not planned
 
 ## Current Position
 
-Phase: 06 — Drag-Out
-Plan: Not started
-Status: Ready to plan
-Last activity: 2026-12-30 — Phase 5 complete, transitioned to Phase 06
-
-Progress: [██░░░░░░░░] 20%
+Phase: Milestone v1.1 complete
+Plan: —
+Status: Awaiting next milestone
+Last activity: 2026-12-30 — Milestone v1.1 completed and archived
 
 ## Performance Metrics
 
@@ -234,14 +230,19 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 | Category | Item | Status | Deferred At | Milestone |
 |----------|------|--------|-------------|-----------|
+| verification_gaps | 06/06-VERIFICATION.md: human_needed, native checks not done (v1.1-phases/09-cleanup-release-1-1-0/09-CHECKLIST.md) | acknowledged | 2026-12-30 | v1.1 |
+| verification_gaps | 07/07-VERIFICATION.md: human_needed, native checks not done (v1.1-phases/09-cleanup-release-1-1-0/09-CHECKLIST.md) | acknowledged | 2026-12-30 | v1.1 |
+| verification_gaps | 08/08-VERIFICATION.md: human_needed, native checks not done (v1.1-phases/09-cleanup-release-1-1-0/09-CHECKLIST.md) | acknowledged | 2026-12-30 | v1.1 |
+| deferred_items | 06/deferred-items.md: test race in turn_test.go, resolved in c6c1071 | acknowledged | 2026-12-30 | v1.1 |
 | deferred_items | 04/deferred-items.md: scripts/uat/18-backstops.js intermittent CancelledRejectionError page error (UAT flaky ~1 in 4; fix in App.svelte search cancel path) | acknowledged | 2026-10-20 | v1.0 |
 
 ## Session Continuity
 
 Last session: 2026-12-30T02:01:23.644Z
-Stopped at: Phase 5 complete, ready to plan Phase 06
+Stopped at: Milestone v1.1 complete
 Resume file: None
 
 ## Operator Next Steps
 
-- Start Phase 5 with /gsd-discuss-phase 5
+
+- Start the next milestone with /gsd-new-milestone

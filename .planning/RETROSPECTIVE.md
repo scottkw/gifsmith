@@ -52,6 +52,26 @@
 
 ---
 
+## Milestone: v1.1 — Drag & Discover
+
+**Shipped:** 2026-12-30
+**Phases:** 5 | **Plans:** 24
+
+### What Worked
+- The user-run drag spike settled the riskiest question before any drag code was written.
+- Phases 7 and 8 were built beside Phase 6 in separate worktrees and merged without lost work.
+
+### What Was Inefficient
+- The user was asked for far too much testing by hand: long sessions, repeated steps, and re-asking when the log disagreed. They ended it with "I am sick of testing", with much of Phase 8 untried.
+- Heavy test runs side by side made three browser checks fail that were fine alone.
+
+### Key Lessons
+1. Keep hands-on testing to one short session per milestone, only for what cannot be tested any other way.
+2. When a user says "move on", record what is untested and stop asking.
+3. A test that reads the page right after a key press needs to wait for the state it checks.
+
+---
+
 ## Cross-Milestone Trends
 
 ### Process Evolution
@@ -59,3 +79,4 @@
 | Milestone | Phases | Plans | Notes |
 |-----------|--------|-------|-------|
 | v1.0 | 4 | 26 | Risk-first spike, then vertical slices. 49/49 requirements, 8/8 release UAT |
+| v1.1 | 5 | 24 | Parallel worktrees. 30/30 requirements built, 10 of them never tried by hand |

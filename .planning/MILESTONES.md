@@ -1,5 +1,35 @@
 # Milestones
 
+## v1.1 Drag & Discover (Shipped: 2026-12-30)
+
+**Phases completed:** 5 phases, 24 plans
+**Release:** v1.1.0 published 2026-12-30 (https://github.com/scottkw/gifsmith/releases/tag/v1.1.0, tag at 1c2ae28)
+**Closeout:** override_closeout. Known verification overrides: 4 newly acknowledged, 1 carried forward (see STATE.md Deferred Items). Menu bar Recents, preview, suggestions and the Klipy drag were never tried by hand.
+
+**Key accomplishments:**
+- Gifsmith moved to Wails v3.2.0 in one revertible commit, with a two-item tray that avoids the 3.2.0 accelerator crash, and all 35 browser UAT scripts pass on it.
+- Cancelled searches are now silent in all three orderings, and the setup card names the Open hotkey that works right now instead of a fixed ⌃⌥⌘G.
+- The launch-at-login checkbox now reads macOS every 2 s while General is visible, a click always wins over older reads, and a login item that macOS keeps switched off says so.
+- Klipy GIFs now copy, paste, square-crop and download as files, with the same keys, menu rows and toasts as GIPHY.
+- The Klipy file actions flag is gone from Go, the generated model, the panel and Settings, with no visible change.
+- Klipy items of type `ad` now carry an `Ad` badge and accessible name in every view, and stay where Klipy put them.
+- A tile drag downloads the file under its download name into a drag folder, hands it to a native NSDraggingSession that orders the panel out, and records an accepted drop in Recents; seen in TextEdit and Messages on macOS 27.3.1.
+- Keep downloads one GIF at a time, a press that is over starts no drag and costs nothing, and no hotkey, menu item, second launch or lost focus shows or hides the panel while a drag is out.
+- A tile drag now shows progress after 300 ms, says `Ready. Drag it again.` after an early release, lets any other action take over, and leaves clicks, scrolling and keys as they were.
+- Every provider request is counted per key at httpx.GetJSON, the estimate shows on the panel from 25 down and on each Settings key card, and the panel no longer fetches twice or throws a trending answer away.
+- Pure rules and copy for GIPHY library entries without details, optional placeholder props on four components, and a 3-request GIPHY check that keeps the key in memory only.
+- Go keeps no GIPHY or Clips answer, and a saved ID becomes a complete GIF again through `GifService.Details`, however GIPHY reports a missing one.
+- Favorites and Recents now load GIPHY's details when shown, say why when they cannot, and GIPHY results older than 10 minutes are fetched again when shown.
+- Favorites and recents on disk hold only GIPHY and Clips IDs; older files are converted with a 30-day backup.
+- Typing on a provider tab filters that provider's past searches into chips with the matched text in bold, and Tab runs the first one without a second request.
+- A fixed-slot Recents submenu in the tray menu that shows given rows and returns the clicked row's key, plus text beside the menu bar icon that an older timer cannot clear.
+- ⌘Y shows the selected GIF large with the footer still visible, ← → step through the results, and every grid action works on the GIF shown.
+- The preview plays Clips muted, says so when a file is slow or broken, and stays still under Reduce Motion until Play or ⌘P.
+- The menu bar Recents shows the saved list and follows every change; one click copies the GIF, and never over something the user copied or pasted later.
+- A failed copy from the menu bar now opens Recents on that entry with the reason in the footer, and the ⌘Y preview shows entries without details as their state instead of an empty box.
+
+---
+
 ## v1.0 Gifsmith MVP (Shipped: 2026-10-20)
 
 **Phases completed:** 4 phases, 26 plans, 88 tasks

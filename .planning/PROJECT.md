@@ -8,17 +8,9 @@ Gifsmith is a standalone macOS menu bar app for finding and sharing animated GIF
 
 Hotkey → type → Enter puts the right GIF on the clipboard (or into the frontmost app) in seconds, without Raycast.
 
-## Current Milestone: v1.1 Drag & Discover
+## Current State
 
-**Goal:** Get a GIF into any app by dragging it, find the right one faster, and clear the v1.0 leftovers.
-
-**Target features:**
-- Drag a GIF out of the panel into another app
-- Search suggestions and a quick full-size preview
-- Per-provider request-budget indicator and Recents in the menu bar
-- Cleanup: the three known v1.0 bugs, the dead `panel:status` listener, and all 30 Info findings in 04-REVIEW
-- Klipy file actions switched on, working the same as GIPHY
-- GIPHY no-caching compliance, and the upgrade to Wails v3.2.0
+v1.1.0 is published (2026-12-30, https://github.com/scottkw/gifsmith/releases/tag/v1.1.0). The next milestone is not planned.
 
 ## Requirements
 
@@ -39,20 +31,14 @@ Shipped in v1.0 (Phases 1–3 entries below were validated by phase; all 49 v1 r
 - ✓ Settings window: theme (Light/Dark/System), launch at login, Accessibility status/onboarding, key management with sign-up links, content rating, page size, GIPHY language/Klipy country, rebindable Open/Favorites/Recents hotkeys, default ↵/⌘↵ actions, download folder picker + hidden file names, grid size, Reduce Motion honoured (SETT-01..06, SHEL-05/06, SRCH-09, ACTN-08) — v1.0 (Phase 4)
 - ✓ Developer ID–signed, notarized and stapled DMG installs on a clean Mac with only the standard Gatekeeper prompt; in-app update check verifies digest, signature, Team ID and notarization; CI tests every push and a vX.Y.Z tag drafts a notarized release (RELS-01..07) — v1.0 (Phase 4), shipped as v1.0.0 2026-10-20
 
+- ✓ Drag a GIF out of the panel (tried in TextEdit and Messages; the spike also in Finder) — v1.1 (Phase 6)
+- ✓ Requests-left estimate; no GIPHY caching; GIPHY and Clips favorites and recents saved as IDs, with conversion and a 30-day backup — v1.1 (Phase 7)
+- ✓ Large preview, past searches while typing, Recents in the menu bar; automatic tests only — v1.1 (Phase 8)
+- ✓ Klipy file actions the same as GIPHY, ads labelled, Wails v3.2.0, the three known v1.0 bugs and all open review findings — v1.1 (Phases 5 and 9)
+
 ### Active
 
-v1.1 scope (REQ-IDs are defined in REQUIREMENTS.md):
-
-- [ ] Drag a GIF out of the panel into another app
-- [ ] Search suggestions
-- [ ] Quick full-size preview
-- [ ] Request-budget indicator per provider
-- [ ] Recents in the menu bar
-- [ ] Klipy copy, paste, square, download, drag and menu copy work the same as GIPHY, without waiting for written clearance; ad items are labelled
-- [ ] GIPHY responses are not cached; GIPHY/Clips favorites and recents store IDs only
-- [ ] Upgrade to Wails v3.2.0 before the drag spike
-- [ ] Fix the CancelledRejectionError on cancelled searches (18-backstops flake), the stale login-item checkbox while Settings is open, and the SetupCard hotkey text after a rebind
-- [ ] Close all 30 Info findings in 04-REVIEW and those still open from the Phase 2 and 3 reviews (up to 16), and remove the dead `panel:status` listener
+None. Before 2027-02-01 the new signing certificate must go into the GitHub secrets.
 
 Deferred: the rest of the paste matrix (Slack, Discord, Telegram, Safari and Chrome composers; 21 PENDING cells).
 
