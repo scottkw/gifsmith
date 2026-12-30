@@ -21,7 +21,7 @@
 
 **Milestone Goal:** Get a GIF into any app by dragging it, find the right one faster, and clear the v1.0 leftovers.
 
-- [ ] **Phase 5: Stable Base & Klipy File Actions** - Wails v3.2.0, the three known v1.0 bugs fixed, and Klipy GIFs copied, pasted, cropped and downloaded like GIPHY ones
+- [x] **Phase 5: Stable Base & Klipy File Actions** - Wails v3.2.0, the three known v1.0 bugs fixed, and Klipy GIFs copied, pasted, cropped and downloaded like GIPHY ones (completed 2026-12-30)
 - [ ] **Phase 6: Drag-Out** - Drag a GIF from the panel into another app, starting with a user-run go/no-go spike
 - [ ] **Phase 7: GIPHY Compliance & Request Budget** - GIPHY data is no longer cached or saved, existing favorites and recents are converted, and the user can see requests running low
 - [ ] **Phase 8: Preview, Suggestions & Menu Bar Recents** - Large preview on ⌘Y, past searches while typing, and recent GIFs one click away in the menu bar
@@ -47,7 +47,7 @@
   3. With Settings open, turning Gifsmith's login item on or off in System Settings updates the launch-at-login checkbox. After rebinding the Open hotkey, the setup card shows the new one.
   4. The user can copy, paste, square-crop and download a Klipy GIF as a file with the same keys and menu rows as GIPHY. No message or setting says Klipy files are unavailable, and staged Klipy files are deleted when GIPHY's are: on the next copy, at launch or at quit (changed 2026-12-29 from "still deleted promptly", so a second paste works as with GIPHY).
   5. Klipy items marked as ads show an "Ad" label and stay where Klipy put them.
-**Plans:** 6/7 plans executed
+**Plans:** 7/7 plans complete
 Plans:
 **Wave 1**
 - [x] 05-01-PLAN.md — Wails v3.2.0 in one commit with the tray crash fix, then the UAT harness fixes
@@ -68,7 +68,7 @@ Plans:
 - [x] 05-06-PLAN.md — "Ad" label on Klipy ads (KLPY-03)
 
 **Wave 7** *(blocked on Wave 6 completion)*
-- [ ] 05-07-PLAN.md — Full regression, then the user's native session on the signed dev build
+- [x] 05-07-PLAN.md — Full regression, then the user's native session on the signed dev build
 **UI hint**: yes
 
 **Native checks by the user**: Yes. Criterion 1, the login-item half of criterion 3, and a real Klipy copy and paste. One session on the signed dev build covers them.
@@ -221,7 +221,7 @@ Plans:
 | 2. Providers, Search UI & First Run | v1.0 | 6/6 | Complete | 2026-10-17 |
 | 3. Action Pipeline & Library | v1.0 | 8/8 | Complete | 2026-10-18 |
 | 4. Settings, Shell Polish & Release | v1.0 | 8/8 | Complete | 2026-10-20 |
-| 5. Stable Base & Klipy File Actions | v1.1 | 6/7 | In Progress | - |
+| 5. Stable Base & Klipy File Actions | v1.1 | 7/7 | Complete    | 2026-12-30 |
 | 6. Drag-Out | v1.1 | 0/TBD | Not started | - |
 | 7. GIPHY Compliance & Request Budget | v1.1 | 0/TBD | Not started | - |
 | 8. Preview, Suggestions & Menu Bar Recents | v1.1 | 0/TBD | Not started | - |
