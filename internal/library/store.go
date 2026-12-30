@@ -35,8 +35,8 @@ const (
 )
 
 var (
-	// ErrUnreadable: the file exists but could not be read, parsed or validated, or has an
-	// unknown version. Writes to it are refused until it reads cleanly again (Pitfall 11).
+	// ErrUnreadable: the file exists but could not be read, parsed, validated or converted, or has
+	// an unknown version. Writes to it are refused until it loads cleanly again (Pitfall 11).
 	ErrUnreadable = errors.New("library file unreadable")
 	ErrInvalid    = errors.New("invalid library item")
 )

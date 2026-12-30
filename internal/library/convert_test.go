@@ -704,7 +704,7 @@ func vendorFile(t *testing.T, es []oldEntry) []byte {
 	return oldFile(t, es)
 }
 
-func TestLibraryCopyDryRunOnMadeFolder(t *testing.T) {
+func TestLibraryCopyOnMadeFolder(t *testing.T) {
 	from := t.TempDir()
 	put(t, from, "favorites.json", vendorFile(t, oldList("fav", 41)))
 	before := state(t, from)
