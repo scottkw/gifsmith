@@ -214,6 +214,30 @@ func TestDetailsOneDeadClip(t *testing.T) {
 	}
 }
 
+// IN-03: a 401 for a key that was replaced while the request was out says nothing about the new one.
+func TestReplacedKeyNotMarkedRejected(t *testing.T) {
+	ctx := context.Background()
+	for name, call := range map[string]func(settingsFixture) error{
+		"search":   func(f settingsFixture) error { _, err := f.gifs.Search(ctx, "giphy", "cats", ""); return err },
+		"trending": func(f settingsFixture) error { _, err := f.gifs.Trending(ctx, "giphy", ""); return err },
+		"details":  func(f settingsFixture) error { _, err := f.gifs.Details(ctx, "giphy", []string{"a"}); return err },
+	} {
+		var f settingsFixture
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if err := f.svc.Keys.Set(provider.GIPHY, "new-key-456"); err != nil {
+				t.Error(err)
+			}
+			w.WriteHeader(http.StatusUnauthorized)
+		}))
+		t.Cleanup(srv.Close)
+		f = storedKey(t, srv.URL, "old-key-123")
+		wantProviderErr(t, call(f), provider.KeyRejected, provider.GIPHY, 401)
+		if f.svc.Keys.Rejected(provider.GIPHY) {
+			t.Errorf("%s: the old key's 401 marked the new key rejected", name)
+		}
+	}
+}
+
 // A refused Clips lookup is about Clips approval: the GIPHY key is not marked.
 func TestDetailsClipsRefused(t *testing.T) {
 	for _, tc := range []struct {
