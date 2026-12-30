@@ -418,7 +418,7 @@
     readRequests();
     // Old calls drop out of the hour without any new one: read again each minute while visible.
     setInterval(() => document.hidden || readRequests(), 60_000);
-    Events.On('panel:show', () => {
+    Events.On('panel:show', (e) => {
       readRequests();
       clearTimeout(hideTimer); // a copy just before this show must not hide the panel again (02 IN-07)
       menuOpen = detailsOpen = false; // never reopen on their own
@@ -433,7 +433,8 @@
       // Registering the hotkey at launch emits no settings:changed, so the first snapshot can be too old.
       const seen = settingsEvents;
       snapshot().then((s) => seen === settingsEvents && onSettings(s), () => {});
-      if (!libTab && (dropOld(active) || states[active].stale)) show(active);
+      // e.data names a library tab that panel:open-tab switches to next: nothing is fetched behind it.
+      if (!libTab && !e.data && (dropOld(active) || states[active].stale)) show(active);
       if (card) setup?.focus();
       else {
         input.focus();
