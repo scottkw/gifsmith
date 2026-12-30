@@ -21,8 +21,8 @@ Gifsmith runs on Wails v3.2.0 with everything from v1.0 still working, the three
 - [Klipy] Q: "Flip the gate or remove it?" → Selected: "Remove it: the const, both service fields, gated(), the klipy_gated kind, Snapshot.klipyFileActions, the link fallback in effectiveAction, the menu filter, the toast, the Settings notes, the README limitation and their tests" — restorable from git
 - [Klipy] Q: "Default actions on Klipy items?" → Selected: "Enter and Cmd+Enter follow the user's Settings choice, as on GIPHY" — one function
 - [Klipy] Q: "Staged file cleanup?" → Selected: "Unchanged: 30 s after a paste, on the next copy, or at quit" — no change made
-- [Search error] Q: "Where is the cancelled-search error fixed?" → Selected: "In Go: GifService returns without an error when its context was cancelled, before Clips.Trigger(). A frontend .catch cannot work because the Wails runtime raises the rejection itself" — a few local lines
-- [Login item] Q: "How does the checkbox stay current?" → Selected: "Re-read the macOS status while Settings is visible and when it regains focus, following the existing Accessibility polling pattern; fix IN-01 with it" — local to one pane
+- [Search error] Q: "Where is the cancelled-search error fixed?" → Selected: "In Go: GifService returns without an error when its context was cancelled, before Clips.Trigger(). A frontend .catch cannot work because the Wails runtime raises the rejection itself" — a few local lines. **Amended after research (2026-12-29):** the Go change alone clears one of three reproduced orderings, so the panel also gets an `unhandledrejection` listener in `frontend/src/main.ts` that ignores only `CancelledRejectionError`. 20 green runs of `18-backstops.js` do not prove the fix (it also passes 20 of 20 without it), so a check that delays a search response is required too
+- [Login item] Q: "How does the checkbox stay current?" → Selected: "Re-read the macOS status while Settings is visible and when it regains focus, following the existing Accessibility polling pattern; fix IN-01 with it" — local to one pane. **Amended after research (2026-12-29):** one small native status read tells "switched off in System Settings" apart from "never registered", so the message in the UI-SPEC can appear
 - [Ad label] Q: "How does the label look?" → Selected: "The existing MP4 badge style and corner, plus ', ad' in the tile's accessible name" — one badge
 
 ### Claude's Discretion
@@ -33,6 +33,11 @@ Gifsmith runs on Wails v3.2.0 with everything from v1.0 still working, the three
 
 <code_context>
 ## Existing Code Insights
+
+### Added after research (2026-12-29)
+- Wails 3.2.0 crashes on `MenuItem.RemoveAccelerator()`, which `internal/shell/shell.go` calls when macOS refuses the Open hotkey. The workaround (two tray items toggled with `SetHidden`) belongs in the upgrade commit
+- The global `wails3` stays on beta.30 until the user updates it; agents install 3.2.0 into a scratch `GOBIN`
+- Browser UAT needs `dev-browser` 0.2.9 from the nvm bin directory first on PATH; the Homebrew 1.0.0 fails every script
 
 ### Reusable Assets
 - `frontend/src/components/Tile.svelte`: `.badge` (used for MP4) and the accessible-name builder
