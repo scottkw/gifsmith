@@ -225,16 +225,16 @@ func TestClipsResetDropsStaleProbe(t *testing.T) {
 
 func TestBlocked(t *testing.T) {
 	s, f, c := setup(provider.GIPHY)
-	if s.Blocked(provider.GIPHY) {
+	if s.BlockedErr(provider.GIPHY) != nil {
 		t.Error("blocked before any 429")
 	}
 	f.err = &provider.Error{Kind: provider.RateLimited, Provider: provider.GIPHY, RetryAfterSec: 120}
 	_, _ = s.Trending(ctx, provider.GIPHY, "")
-	if !s.Blocked(provider.GIPHY) || s.Blocked(provider.Klipy) {
+	if s.BlockedErr(provider.GIPHY) == nil || s.BlockedErr(provider.Klipy) != nil {
 		t.Error("want GIPHY blocked and Klipy not")
 	}
 	c.advance(121 * time.Second)
-	if s.Blocked(provider.GIPHY) {
+	if s.BlockedErr(provider.GIPHY) != nil {
 		t.Error("still blocked after Retry-After")
 	}
 }
@@ -354,5 +354,79 @@ func TestClipsRateLimitedRecheckKeepsReprobe(t *testing.T) {
 	answer(nil)
 	if s, err := c.Recheck(context.Background()); s != ClipsEnabled || err != nil || probes.Load() != 3 {
 		t.Errorf("recheck after the block: %s, %v, probes %d; want enabled, nil, 3 (the 429 did not spend the re-probe)", s, err, probes.Load())
+	}
+}
+
+// 02 IN-08: Spent says the unknown result can no longer be re-checked in this run.
+func TestClipsSpent(t *testing.T) {
+	timeout := &provider.Error{Kind: provider.Timeout, Provider: provider.Clips}
+	spent := func(c *Clips, want bool, when string) {
+		t.Helper()
+		if got := c.Spent(); got != want {
+			t.Errorf("%s: Spent = %v, want %v (state %s)", when, got, want, c.State())
+		}
+	}
+	c, p := newClips()
+	spent(c, false, "before any probe")
+	p.setErr(timeout)
+	c.Trigger()
+	settle(t, c)
+	spent(c, false, "after the probe, before a re-check")
+	p.setErr(&provider.Error{Kind: provider.RateLimited, Provider: provider.Clips})
+	_, _ = c.Recheck(context.Background())
+	spent(c, false, "after a re-check a 429 answered")
+	p.setErr(timeout)
+	p.release = make(chan struct{})
+	done := make(chan struct{})
+	go func() { _, _ = c.Recheck(context.Background()); close(done) }()
+	for c.State() != ClipsChecking {
+		time.Sleep(time.Millisecond)
+	}
+	spent(c, false, "while the re-check runs")
+	close(p.release)
+	<-done
+	spent(c, true, "after a re-check that failed")
+	p.hasKey.Store(false)
+	spent(c, false, "no key")
+	p.hasKey.Store(true)
+	c.Reset()
+	spent(c, false, "after Reset")
+
+	for _, tc := range []struct {
+		err  error
+		want ClipsState
+	}{{nil, ClipsEnabled}, {&provider.Error{Kind: provider.KeyRejected, Provider: provider.Clips, Status: 403}, ClipsDisabled}} {
+		c, p := newClips()
+		p.setErr(timeout)
+		c.Trigger()
+		settle(t, c)
+		p.setErr(tc.err)
+		if s, _ := c.Recheck(context.Background()); s != tc.want {
+			t.Fatalf("re-check: %s, want %s", s, tc.want)
+		}
+		spent(c, false, string(tc.want))
+	}
+}
+
+// 02 IN-10: once the GIPHY key was refused, a 401 no longer means "not approved for Clips".
+func TestClipsUnprove(t *testing.T) {
+	rejected := &provider.Error{Kind: provider.KeyRejected, Provider: provider.Clips, Status: 401}
+	// A probe in flight when the key is refused.
+	c, p := newClips()
+	p.setErr(rejected)
+	p.release = make(chan struct{})
+	c.Trigger()
+	c.Unprove()
+	close(p.release)
+	if s := settle(t, c); s != ClipsUnknown {
+		t.Errorf("probe after Unprove: %s, want unknown", s)
+	}
+	// A re-check after it, which does not spend anything either.
+	if s, err := c.Recheck(context.Background()); s != ClipsUnknown || !errors.Is(err, rejected) || c.Spent() {
+		t.Errorf("re-check after Unprove: %s, %v, spent %v; want unknown, the 401, not spent", s, err, c.Spent())
+	}
+	c.Trigger() // a later GIFs success proves the key again
+	if s, err := c.Recheck(context.Background()); s != ClipsDisabled || err != nil {
+		t.Errorf("after a new success: %s, %v; want disabled", s, err)
 	}
 }

@@ -96,6 +96,25 @@ func (c *Clips) Recheck(ctx context.Context) (ClipsState, error) {
 	return s, err
 }
 
+// Unprove takes back the proof that the key works for GIFs: the vendor refused it, so a later 401
+// from the probe says nothing about Clips (02 IN-10). The next GIFs success proves it again.
+func (c *Clips) Unprove() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.proven = false
+}
+
+// Spent reports that the result is unknown and its one re-check is used up: Recheck only replays the
+// last error until Reset (02 IN-08).
+func (c *Clips) Spent() bool {
+	if c.State() != ClipsUnknown {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.rechecked
+}
+
 // Reset forgets the result (the GIPHY key changed). It does not notify:
 // SaveKey emits its own change event right after.
 func (c *Clips) Reset() {

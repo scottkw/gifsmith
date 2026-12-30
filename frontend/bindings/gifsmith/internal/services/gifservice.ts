@@ -14,6 +14,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as provider$0 from "../provider/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as search$0 from "../search/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -28,8 +31,17 @@ export function CheckClips(): $CancellablePromise<string> {
 }
 
 /**
+ * Details looks up 1 to 100 saved GIPHY or Clips IDs (search.Found). Go code may call it too. It needs
+ * no passed Clips probe, since an entry saved earlier may still work, and it starts none. A cancelled
+ * call is an error here: an empty answer would read as "all removed".
+ */
+export function Details(p: string, ids: string[] | null): $CancellablePromise<search$0.Found> {
+    return $Call.ByID(1694078136, p, ids);
+}
+
+/**
  * Providers reports the four fixed slots; clips is the Clips probe state
- * (no_key, checking, enabled, disabled or unknown).
+ * (no_key, checking, enabled, disabled or unknown) and clipsSpent says it cannot be re-checked.
  */
 export function Providers(): $CancellablePromise<$models.ProviderStatus[] | null> {
     return $Call.ByID(727355388);

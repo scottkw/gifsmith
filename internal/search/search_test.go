@@ -65,9 +65,9 @@ func setup(p provider.ID) (*Service, *fakeProv, *clock) {
 var ctx = context.Background()
 
 func TestTrendingTTL(t *testing.T) {
-	s, f, c := setup(provider.GIPHY)
+	s, f, c := setup(provider.Klipy)
 	for range 2 {
-		if _, err := s.Trending(ctx, provider.GIPHY, ""); err != nil {
+		if _, err := s.Trending(ctx, provider.Klipy, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -75,38 +75,38 @@ func TestTrendingTTL(t *testing.T) {
 		t.Fatalf("calls inside TTL = %d, want 1", f.n())
 	}
 	c.advance(TrendingTTL + time.Second)
-	_, _ = s.Trending(ctx, provider.GIPHY, "")
+	_, _ = s.Trending(ctx, provider.Klipy, "")
 	if f.n() != 2 {
 		t.Fatalf("calls after TTL = %d, want 2", f.n())
 	}
 }
 
 func TestSearchTTL(t *testing.T) {
-	s, f, c := setup(provider.GIPHY)
-	_, _ = s.Search(ctx, provider.GIPHY, "dwight", "")
+	s, f, c := setup(provider.Klipy)
+	_, _ = s.Search(ctx, provider.Klipy, "dwight", "")
 	c.advance(4 * time.Minute)
-	_, _ = s.Search(ctx, provider.GIPHY, " dwight ", "") // trimmed query shares the entry
+	_, _ = s.Search(ctx, provider.Klipy, " dwight ", "") // trimmed query shares the entry
 	if f.n() != 1 {
 		t.Fatalf("calls inside TTL = %d, want 1", f.n())
 	}
 	c.advance(time.Minute + time.Second)
-	_, _ = s.Search(ctx, provider.GIPHY, "dwight", "")
+	_, _ = s.Search(ctx, provider.Klipy, "dwight", "")
 	if f.n() != 2 {
 		t.Fatalf("calls after TTL = %d, want 2", f.n())
 	}
 }
 
 func TestSeparateKeys(t *testing.T) {
-	g := &fakeProv{page: page("a")}
+	f := &fakeProv{page: page("a")}
 	k := &fakeProv{page: page("a")}
-	s := New(map[provider.ID]provider.Provider{provider.GIPHY: g, provider.Klipy: k}, nil)
-	_, _ = s.Search(ctx, provider.GIPHY, "dwight", "")
-	_, _ = s.Search(ctx, provider.GIPHY, "jim", "")
-	_, _ = s.Search(ctx, provider.GIPHY, "dwight", "24")
-	_, _ = s.Trending(ctx, provider.GIPHY, "")
+	s := New(map[provider.ID]provider.Provider{provider.FinerGifs: f, provider.Klipy: k}, nil)
+	_, _ = s.Search(ctx, provider.FinerGifs, "dwight", "")
+	_, _ = s.Search(ctx, provider.FinerGifs, "jim", "")
+	_, _ = s.Search(ctx, provider.FinerGifs, "dwight", "24")
+	_, _ = s.Trending(ctx, provider.FinerGifs, "")
 	_, _ = s.Search(ctx, provider.Klipy, "dwight", "")
-	if g.n() != 4 || k.n() != 1 {
-		t.Fatalf("giphy calls %d (want 4), klipy calls %d (want 1)", g.n(), k.n())
+	if f.n() != 4 || k.n() != 1 {
+		t.Fatalf("finergifs calls %d (want 4), klipy calls %d (want 1)", f.n(), k.n())
 	}
 }
 
@@ -196,14 +196,14 @@ func TestNoCacheOnError(t *testing.T) {
 }
 
 func TestCancelNotCachedNotBlocked(t *testing.T) {
-	s, f, _ := setup(provider.GIPHY)
+	s, f, _ := setup(provider.Klipy)
 	f.err = context.Canceled
-	_, err := s.Search(ctx, provider.GIPHY, "dwight", "")
+	_, err := s.Search(ctx, provider.Klipy, "dwight", "")
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled as is", err)
 	}
 	f.err = nil
-	if _, err := s.Search(ctx, provider.GIPHY, "dwight", ""); err != nil {
+	if _, err := s.Search(ctx, provider.Klipy, "dwight", ""); err != nil {
 		t.Fatalf("after cancel: %v", err)
 	}
 	if f.n() != 2 {
@@ -236,19 +236,55 @@ func TestNoDedupeKlipy(t *testing.T) {
 }
 
 func TestSeedInvalidate(t *testing.T) {
-	s, f, _ := setup(provider.GIPHY)
-	s.Seed(provider.GIPHY, "", page("seeded"))
-	pg, err := s.Trending(ctx, provider.GIPHY, "")
+	s, f, _ := setup(provider.Klipy)
+	s.Seed(provider.Klipy, "", page("seeded"))
+	pg, err := s.Trending(ctx, provider.Klipy, "")
 	if err != nil || !slices.Equal(ids(pg), []string{"seeded"}) || f.n() != 0 {
 		t.Fatalf("seeded trending = %v, %v, calls %d; want [seeded], nil, 0", ids(pg), err, f.n())
 	}
-	f.err = &provider.Error{Kind: provider.RateLimited, Provider: provider.GIPHY, RetryAfterSec: 600}
-	_, _ = s.Search(ctx, provider.GIPHY, "dwight", "")
+	f.err = &provider.Error{Kind: provider.RateLimited, Provider: provider.Klipy, RetryAfterSec: 600}
+	_, _ = s.Search(ctx, provider.Klipy, "dwight", "")
 	f.err = nil
-	s.Invalidate(provider.GIPHY)
-	pg, err = s.Trending(ctx, provider.GIPHY, "")
+	s.Invalidate(provider.Klipy)
+	pg, err = s.Trending(ctx, provider.Klipy, "")
 	if err != nil || !slices.Equal(ids(pg), []string{"a", "b"}) || f.n() != 2 {
 		t.Fatalf("after Invalidate = %v, %v, calls %d; want [a b], nil, 2", ids(pg), err, f.n())
+	}
+}
+
+// GPHY-01: the same GIPHY or Clips call is asked again, and nothing of the answer is kept.
+func TestGiphyNeverCached(t *testing.T) {
+	for _, p := range []provider.ID{provider.GIPHY, provider.Clips} {
+		s, f, _ := setup(p)
+		s.Seed(p, "", page("seeded"))
+		for range 2 {
+			if pg, err := s.Trending(ctx, p, ""); err != nil || !slices.Equal(ids(pg), []string{"a", "b"}) {
+				t.Fatalf("%s trending = %v, %v; want the provider's [a b]", p, ids(pg), err)
+			}
+		}
+		for range 2 {
+			if _, err := s.Search(ctx, p, "dwight", ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if f.n() != 4 || len(s.cache) != 0 {
+			t.Errorf("%s: %d calls, %d cached pages; want 4 and 0", p, f.n(), len(s.cache))
+		}
+	}
+}
+
+func TestKlipyAndFinerStillCached(t *testing.T) {
+	for _, p := range []provider.ID{provider.Klipy, provider.FinerGifs} {
+		s, f, _ := setup(p)
+		for range 2 {
+			_, _ = s.Trending(ctx, p, "")
+			_, _ = s.Search(ctx, p, "dwight", "")
+		}
+		s.Seed(p, "24", page("seeded"))
+		pg, err := s.Trending(ctx, p, "24")
+		if err != nil || !slices.Equal(ids(pg), []string{"seeded"}) || f.n() != 2 {
+			t.Errorf("%s: %d calls, seeded page %v, %v; want 2 and [seeded]", p, f.n(), ids(pg), err)
+		}
 	}
 }
 
@@ -264,15 +300,15 @@ func TestUnknownProvider(t *testing.T) {
 
 func TestConcurrent(t *testing.T) {
 	f := &fakeProv{page: page("a", "a", "b")}
-	s := New(map[provider.ID]provider.Provider{provider.GIPHY: f}, nil)
+	s := New(map[provider.ID]provider.Provider{provider.Klipy: f}, nil)
 	var wg sync.WaitGroup
 	for i := range 20 {
 		wg.Go(func() {
 			q := []string{"x", "y", "z"}[i%3]
-			_, _ = s.Search(ctx, provider.GIPHY, q, "")
-			_, _ = s.Trending(ctx, provider.GIPHY, "")
+			_, _ = s.Search(ctx, provider.Klipy, q, "")
+			_, _ = s.Trending(ctx, provider.Klipy, "")
 			if i%7 == 0 {
-				s.Invalidate(provider.GIPHY)
+				s.Invalidate(provider.Klipy)
 			}
 		})
 	}
@@ -291,8 +327,8 @@ func TestClipsShareGiphyBudget(t *testing.T) {
 	if pe := rateLimited(t, err); pe.Provider != provider.Clips || pe.RetryAfterSec != 120 || cl.n() != 0 {
 		t.Fatalf("clips after a GIPHY 429: %+v, calls %d; want clips rate_limited 120, 0 calls", pe, cl.n())
 	}
-	if !s.Blocked(provider.Clips) {
-		t.Error("Blocked(clips) = false inside the GIPHY block")
+	if s.BlockedErr(provider.Clips) == nil {
+		t.Error("BlockedErr(clips) = nil inside the GIPHY block")
 	}
 	g.err = nil
 	c.advance(121 * time.Second)
@@ -314,12 +350,12 @@ func TestClipsShareGiphyBudget(t *testing.T) {
 	s.Invalidate(provider.GIPHY)
 	_, _ = s.Trending(ctx, provider.Clips, "")
 	if cl.n() != 3 {
-		t.Errorf("clips calls = %d, want 3 (Invalidate(giphy) drops cached clips pages)", cl.n())
+		t.Errorf("clips calls = %d, want 3 (never cached)", cl.n())
 	}
 
 	s2, _, _ := setup(provider.GIPHY)
 	_ = s2.Guard(provider.Clips, func() error { return &provider.Error{Kind: provider.RateLimited, Provider: provider.Clips} })
-	if !s2.Blocked(provider.GIPHY) {
+	if s2.BlockedErr(provider.GIPHY) == nil {
 		t.Error("a Guard 429 did not block the GIPHY budget")
 	}
 }
@@ -348,26 +384,26 @@ func TestInvalidateDropsInFlightResult(t *testing.T) {
 		page provider.Page
 		err  error
 	}{
-		"429":     {err: &provider.Error{Kind: provider.RateLimited, Provider: provider.GIPHY, RetryAfterSec: 600}},
+		"429":     {err: &provider.Error{Kind: provider.RateLimited, Provider: provider.Klipy, RetryAfterSec: 600}},
 		"success": {page: page("old")},
 	} {
 		t.Run(name, func(t *testing.T) {
-			g := &gatedProv{started: make(chan struct{}), release: make(chan struct{}), page: tc.page, err: tc.err}
-			s := New(map[provider.ID]provider.Provider{provider.GIPHY: g}, nil)
+			g := &gatedProv{started: make(chan struct{}, 1), release: make(chan struct{}), page: tc.page, err: tc.err}
+			s := New(map[provider.ID]provider.Provider{provider.Klipy: g}, nil)
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
-				_, _ = s.Trending(ctx, provider.GIPHY, "")
+				_, _ = s.Trending(ctx, provider.Klipy, "")
 			}()
 			<-g.started
-			s.Invalidate(provider.GIPHY) // SaveKey: new key stored, then Invalidate + Seed
-			s.Seed(provider.GIPHY, "", page("new"))
+			s.Invalidate(provider.Klipy) // SaveKey: new key stored, then Invalidate + Seed
+			s.Seed(provider.Klipy, "", page("new"))
 			close(g.release)
 			<-done
-			if s.Blocked(provider.GIPHY) {
+			if s.BlockedErr(provider.Klipy) != nil {
 				t.Error("the old key's 429 blocked the new key")
 			}
-			pg, err := s.Trending(ctx, provider.GIPHY, "")
+			pg, err := s.Trending(ctx, provider.Klipy, "")
 			if err != nil || !slices.Equal(ids(pg), []string{"new"}) {
 				t.Errorf("trending after the late answer = %v, %v; want the seeded [new]", ids(pg), err)
 			}
@@ -375,24 +411,44 @@ func TestInvalidateDropsInFlightResult(t *testing.T) {
 	}
 }
 
+// GIPHY keeps no pages, but its old key's late 429 must not block the new key either.
+func TestInvalidateDropsOldGiphyKey429(t *testing.T) {
+	g := &gatedProv{started: make(chan struct{}, 1), release: make(chan struct{}), err: &provider.Error{Kind: provider.RateLimited, Provider: provider.GIPHY, RetryAfterSec: 600}}
+	s := New(map[provider.ID]provider.Provider{provider.GIPHY: g}, nil)
+	done := make(chan struct{})
+	go func() { _, _ = s.Trending(ctx, provider.GIPHY, ""); close(done) }()
+	<-g.started
+	s.Invalidate(provider.GIPHY)
+	close(g.release)
+	<-done
+	if s.BlockedErr(provider.GIPHY) != nil {
+		t.Error("the old key's 429 blocked the new key")
+	}
+}
+
 // Flush (a provider parameter changed) drops cached pages of the budget but keeps a 429 block.
 func TestFlushKeepsRateLimitBlock(t *testing.T) {
-	g, cl := &fakeProv{page: page("a")}, &fakeProv{page: page("c")}
+	g, k := &fakeProv{page: page("a")}, &fakeProv{page: page("k")}
 	c := &clock{t: time.Date(2026, 10, 17, 12, 0, 0, 0, time.UTC)}
-	s := New(map[provider.ID]provider.Provider{provider.GIPHY: g, provider.Clips: cl}, c.now)
-	_, _ = s.Trending(ctx, provider.Clips, "")
-	g.err = &provider.Error{Kind: provider.RateLimited, Provider: provider.GIPHY, RetryAfterSec: 120}
-	_, _ = s.Trending(ctx, provider.GIPHY, "")
-	g.err = nil
-	s.Flush(provider.GIPHY)
-	_, err := s.Search(ctx, provider.GIPHY, "cat", "")
-	if pe := rateLimited(t, err); pe.RetryAfterSec != 120 || g.n() != 1 {
-		t.Fatalf("after Flush: %+v, calls %d; want still rate_limited, no new call", pe, g.n())
+	s := New(map[provider.ID]provider.Provider{provider.GIPHY: g, provider.Klipy: k}, c.now)
+	for _, p := range []provider.ID{provider.GIPHY, provider.Klipy} {
+		f := map[provider.ID]*fakeProv{provider.GIPHY: g, provider.Klipy: k}[p]
+		_, _ = s.Trending(ctx, p, "")
+		f.err = &provider.Error{Kind: provider.RateLimited, Provider: p, RetryAfterSec: 120}
+		_, _ = s.Search(ctx, p, "dog", "")
+		f.err = nil
+		s.Flush(p)
+		before := f.n()
+		_, err := s.Search(ctx, p, "cat", "")
+		if pe := rateLimited(t, err); pe.RetryAfterSec != 120 || f.n() != before {
+			t.Fatalf("%s after Flush: %+v, %d new calls; want still rate_limited, none", p, pe, f.n()-before)
+		}
 	}
-	c.advance(121 * time.Second)
-	_, _ = s.Trending(ctx, provider.Clips, "")
-	if cl.n() != 2 {
-		t.Errorf("clips calls = %d, want 2 (Flush(giphy) drops the cached Clips page)", cl.n())
+	c.advance(121 * time.Second) // inside the Klipy page's TTL
+	before := k.n()
+	_, _ = s.Trending(ctx, provider.Klipy, "")
+	if k.n() != before+1 {
+		t.Errorf("klipy calls after Flush = %d, want 1 (the cached page was dropped)", k.n()-before)
 	}
 	s.Invalidate(provider.GIPHY) // a key change still lifts a block
 	g.err = &provider.Error{Kind: provider.RateLimited, Provider: provider.GIPHY}
@@ -405,21 +461,21 @@ func TestFlushKeepsRateLimitBlock(t *testing.T) {
 }
 
 func TestFlushKeepsOtherProviders(t *testing.T) {
-	g, k := &fakeProv{page: page("a")}, &fakeProv{page: page("k")}
-	s := New(map[provider.ID]provider.Provider{provider.GIPHY: g, provider.Klipy: k}, nil)
-	_, _ = s.Trending(ctx, provider.GIPHY, "")
+	f, k := &fakeProv{page: page("a")}, &fakeProv{page: page("k")}
+	s := New(map[provider.ID]provider.Provider{provider.FinerGifs: f, provider.Klipy: k}, nil)
+	_, _ = s.Trending(ctx, provider.FinerGifs, "")
 	_, _ = s.Trending(ctx, provider.Klipy, "")
-	s.Flush(provider.GIPHY)
-	_, _ = s.Trending(ctx, provider.GIPHY, "")
+	s.Flush(provider.FinerGifs)
+	_, _ = s.Trending(ctx, provider.FinerGifs, "")
 	_, _ = s.Trending(ctx, provider.Klipy, "")
-	if g.n() != 2 || k.n() != 1 {
-		t.Errorf("calls giphy %d klipy %d; want 2 and 1", g.n(), k.n())
+	if f.n() != 2 || k.n() != 1 {
+		t.Errorf("calls finergifs %d klipy %d; want 2 and 1", f.n(), k.n())
 	}
 }
 
 // A 429 that lands after a Flush still blocks the budget: only a key change voids it.
 func TestFlushInFlight429StillBlocks(t *testing.T) {
-	g := &gatedProv{started: make(chan struct{}), release: make(chan struct{}), err: &provider.Error{Kind: provider.RateLimited, Provider: provider.GIPHY}}
+	g := &gatedProv{started: make(chan struct{}, 1), release: make(chan struct{}), err: &provider.Error{Kind: provider.RateLimited, Provider: provider.GIPHY}}
 	s := New(map[provider.ID]provider.Provider{provider.GIPHY: g}, nil)
 	done := make(chan struct{})
 	go func() { _, _ = s.Trending(ctx, provider.GIPHY, ""); close(done) }()
@@ -427,7 +483,7 @@ func TestFlushInFlight429StillBlocks(t *testing.T) {
 	s.Flush(provider.GIPHY)
 	close(g.release)
 	<-done
-	if !s.Blocked(provider.GIPHY) {
+	if s.BlockedErr(provider.GIPHY) == nil {
 		t.Error("a 429 answered after Flush did not block the budget")
 	}
 }
