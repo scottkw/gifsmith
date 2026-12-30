@@ -292,11 +292,13 @@
     const waits = [...placeholders.values()].flatMap((p) => p.retryAt ?? []);
     return waits.length ? Math.min(...waits) : undefined;
   });
-  // In the preview the footer counts; at the last loaded item a failed next page says so instead.
+  // An entry without details says why. Otherwise the preview's footer counts; at the last loaded item
+  // a failed next page says so instead.
   const footerCenter = $derived(
     status ||
+      unloaded?.sentence ||
       (!previewing
-        ? unloaded?.sentence || items[selected]?.title || ''
+        ? items[selected]?.title || ''
         : (!libTab && selected === items.length - 1 && pageView?.note) ||
           positionText(selected, items.length, !libTab && !!cur.next, items[selected].title)),
   );
@@ -1005,8 +1007,8 @@
   function runAction(id: ActionId) {
     if (menuOpen) closeMenu();
     const g = items[selected];
-    // Every other action needs details a placeholder does not have.
-    if (unloaded && !ON_PLACEHOLDER.includes(id)) return;
+    // Every other action needs details a placeholder does not have. Closing the preview needs none.
+    if (unloaded && !ON_PLACEHOLDER.includes(id) && !(id === 'preview' && previewing)) return;
     switch (id) {
       case 'retry':
         tryAgain();
@@ -1431,6 +1433,7 @@
       gif={items[selected]}
       favorite={libTab !== 'favorites' && favKeys.has(keyOf(items[selected]))}
       {overlay}
+      placeholder={unloaded}
       onmenu={() => contextMenu(-1)}
     />
   {/if}

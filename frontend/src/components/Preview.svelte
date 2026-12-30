@@ -2,6 +2,7 @@
   // ⌘Y preview (PREV-01): the selected GIF large, over everything but the footer. It takes no focus.
   // Media loads straight from the provider's URL, unaltered.
   import type { Gif } from '../lib/api';
+  import type { Placeholder } from '../lib/errors';
   import { firstFrame } from '../lib/firstFrame';
 
   let {
@@ -10,12 +11,14 @@
     overlay,
     reduced,
     onmenu,
+    placeholder = null,
   }: {
     gif: Gif;
     favorite: boolean; // star badge
     overlay: boolean; // a copy, paste, download or crop is running
     reduced: boolean; // Reduce Motion (PREV-03): a still until Play
     onmenu: () => void; // right-click on the media opens the action menu
+    placeholder?: Placeholder | null; // no details yet: its state in place of the media
   } = $props();
 
   // With previewUrl: two results can share an ID, and the old image must not stay for the next one.
@@ -65,7 +68,7 @@
   const loading = $derived((live ? full : stillFull) === '');
 
   export function togglePlay() {
-    if (reduced && !dead) playing = !playing;
+    if (reduced && !dead && !placeholder) playing = !playing;
   }
   // Finer Gifs has one file: the small and the full rendition at once.
   const one = (state: Load) => (small = full = state);
@@ -94,7 +97,18 @@
     }}
   >
     {#key key}
-      {#if dead}
+      <!-- As in Details; the footer says the sentence. -->
+      {#if placeholder?.loading}
+        <div class="pulse" aria-hidden="true"></div>
+      {:else if placeholder}
+        <div class="held" aria-hidden="true">
+          <svg viewBox="0 0 16 16">
+            <circle cx="8" cy="8" r="6.25" />
+            <path d="M8 4.75v3.75M8 11h.01" />
+          </svg>
+          {#each placeholder.label as line (line)}<span>{line}</span>{/each}
+        </div>
+      {:else if dead}
         <div class="dead">
           <svg viewBox="0 0 16 16" aria-hidden="true">
             <circle cx="8" cy="8" r="6.25" />
@@ -297,6 +311,47 @@
     stroke: var(--text-tertiary);
     stroke-width: 1.5;
     stroke-linecap: round;
+  }
+  /* .held and .pulse: DetailsPane's states, centred in this box. */
+  .held {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 8px;
+    font: var(--label);
+    color: var(--text-secondary);
+    text-align: center;
+  }
+  .held svg {
+    margin-bottom: 4px;
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+  }
+  .box:has(.pulse) {
+    background: none;
+  }
+  .pulse {
+    position: absolute;
+    inset: 0;
+    background: var(--surface);
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    50% {
+      opacity: 0.6;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pulse {
+      animation: none;
+    }
   }
   /* .badge, .fav and .overlay: copied from Tile.svelte, which other phases are changing. */
   .badge {

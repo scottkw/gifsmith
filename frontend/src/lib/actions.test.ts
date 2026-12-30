@@ -186,6 +186,14 @@ test('a placeholder menu offers only Try Again and the library rows, whatever â†
   }
 });
 
+test('a placeholder menu has no Preview row, in the preview or out of it', () => {
+  const stub = gif({ previewUrl: '', downloadUrl: '' });
+  for (const inPreview of [false, true]) {
+    const rows = buildActions({ ...ctx(stub), tab: 'favorites', inPreview, placeholder: { tryAgain: true, filtered: false } });
+    assert.deepEqual(rows.map((r) => r.id), ['retry', 'favorite'], `inPreview ${inPreview}`);
+  }
+});
+
 test('an ordinary item never offers Try Again, and filtering does not touch its shortcuts', () => {
   for (const c of [ctx(gif()), { ...ctx(gif()), tab: 'recents' as const, placeholder: null }]) {
     assert.ok(!buildActions(c).some((r) => r.id === 'retry'));
