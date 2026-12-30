@@ -95,6 +95,7 @@ for (const q of ["cats", LONG]) {
 }
 await input.press("Escape");
 await chipRow.waitFor({ timeout: 5000 });
+await page.locator(".spinner.busy").waitFor({ state: "detached", timeout: 10000 }); // the trending answer closes an open menu
 const longChip = page.locator("#chip-0");
 if ((await longChip.getAttribute("title")) !== LONG) fail("long chip title");
 const label = await longChip.locator(".label").evaluate((el) => ({ w: el.getBoundingClientRect().width, sw: el.scrollWidth, cw: el.clientWidth, to: getComputedStyle(el).textOverflow }));
