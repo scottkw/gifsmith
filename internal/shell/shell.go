@@ -31,6 +31,7 @@ type Shell struct {
 	// updateItem is the tray "Update to Gifsmith {latest}…" item, hidden until a check finds one.
 	updateItem *application.MenuItem
 	recents    *recentsMenu
+	trayText   trayText
 	// OnRecent copies the recent with this key ("provider:id"), in its own goroutine. Set before
 	// app.Run.
 	OnRecent func(key string)
@@ -125,6 +126,7 @@ func New(app *application.App, plat platform.Platform, trayIcon []byte) *Shell {
 	menu.AddSeparator()
 	menu.Add("Quit Gifsmith").SetAccelerator("CmdOrCtrl+Q").OnClick(func(*application.Context) { app.Quit() })
 	tray.SetMenu(menu)
+	s.trayText.set = tray.SetLabel
 	log.Printf("tray menu ready")
 
 	// System follows macOS live: refresh the native backgrounds when the OS appearance changes.

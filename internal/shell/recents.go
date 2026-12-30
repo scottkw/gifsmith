@@ -2,6 +2,7 @@ package shell
 
 import (
 	"sync"
+	"time"
 
 	"gifsmith/internal/services"
 
@@ -77,3 +78,31 @@ func (r *recentsMenu) apply(groups []services.MenuGroup, note string) {
 func (s *Shell) SetRecents(groups []services.MenuGroup, note string) {
 	application.InvokeSync(func() { s.recents.apply(groups, note) })
 }
+
+// trayText is the text beside the menu bar icon. A later text cancels an earlier one's removal.
+type trayText struct {
+	mu  sync.Mutex // held across set, which waits for the main thread; the main thread never takes it
+	gen int
+	set func(string)
+}
+
+func (t *trayText) show(text string, clearAfter time.Duration) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.gen++
+	t.set(text)
+	if clearAfter > 0 {
+		gen := t.gen
+		time.AfterFunc(clearAfter, func() {
+			t.mu.Lock()
+			defer t.mu.Unlock()
+			if t.gen == gen {
+				t.set("")
+			}
+		})
+	}
+}
+
+// TrayText shows text beside the menu bar icon ("" = icon only), for clearAfter if that is not 0.
+// Only after app.Run started, and never from the main thread.
+func (s *Shell) TrayText(text string, clearAfter time.Duration) { s.trayText.show(text, clearAfter) }
