@@ -643,5 +643,15 @@ await service("SaveKey", ["giphy", "uat-key-123"]);
 await loaded(2);
 eq(await asked(), [["giphy", ["giphy-1", "giphy-2"]]], "lookups after the key was saved");
 
+console.log("part 14");
+// 14. A tab opened over a list read earlier asks only for what the fresh list holds, once.
+await fresh([], {}, ["giphy-30"]);
+await seed("recents", ["giphy-31", "giphy-30"]); // the panel still holds the one-entry list
+await forgetAsked();
+await recentsTab();
+await loaded(2);
+await settle();
+eq(await asked(), [["giphy", ["giphy-31", "giphy-30"]]], "lookups for a list that changed since it was read");
+
 if (errors.length) fail("page errors: " + errors.join("; "));
 console.log("UAT OK");

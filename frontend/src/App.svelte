@@ -181,6 +181,7 @@
   let library = $state<Library | null>(null); // null until the first load answers
   let libSlow = $state(false); // the load has not answered within LIBRARY_SKELETON_MS
   let libSeq = 0;
+  let reading = $state(false); // a library read is in flight
   const keyOf = (g: Gif) => `${g.provider}:${g.id}`;
   const noop = () => {};
   // GIPHY and Clips entries are saved as IDs: their details come from GIPHY when shown (GPHY-02) and are
@@ -302,11 +303,12 @@
   });
 
   // What is visible, or all of it under filter text, and not asked yet. A lookup in flight or failed
-  // counts as asked, so this settles.
+  // counts as asked, so this settles. Not while the list is being read: each request counts, and the
+  // list on screen may be an older one.
   $effect(() => {
     const want = query.trim() ? 'all' : visible;
     const d = details;
-    if (!libTab || !library || library.unreadable.includes(libTab)) return;
+    if (reading || !libTab || !library || library.unreadable.includes(libTab)) return;
     const asks = toAsk(saved, d, want);
     untrack(() => asks.forEach((r) => lookup(r.provider, r.ids)));
   });
@@ -470,6 +472,7 @@
   // Reads the saved lists (local files only). The selected item stays selected when it is still there.
   async function refreshLibrary(want?: string) {
     const seq = ++libSeq;
+    reading = true;
     const slow = setTimeout(() => (libSlow = true), LIBRARY_SKELETON_MS);
     try {
       const snap = await loadLibrary();
@@ -479,14 +482,14 @@
       if (seq === libSeq && !library) library = { favorites: [], recents: [], searches: {}, unreadable: ['favorites', 'recents'], canUndo: false };
     } finally {
       clearTimeout(slow);
-      if (seq === libSeq) libSlow = false;
+      if (seq === libSeq) reading = libSlow = false;
     }
   }
 
   // A change Go has answered is newer than any read still in flight: that one is dropped (03 IN-01).
   function supersedeReads() {
     libSeq++;
-    libSlow = false;
+    reading = libSlow = false;
   }
 
   // Applies a snapshot and reselects `want` (default: the selected item; '' = the first one); if it
