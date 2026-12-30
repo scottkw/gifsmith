@@ -7,6 +7,7 @@ import (
 	"net"
 	"reflect"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 	"unsafe"
@@ -42,34 +43,35 @@ func hidden(s *Shell) bool {
 	return reflect.ValueOf(s.panel).Elem().FieldByName("options").FieldByName("Hidden").Bool()
 }
 
-// startShell is a Shell in a running server-mode app, where main-thread calls run directly.
-func startShell(t *testing.T, plat platform.Platform) (*application.App, *Shell) {
-	t.Helper()
+// shared starts the app and its Shell once per process and leaves them running: Wails keeps one
+// application, so a second -count run would be given the stopped one.
+var shared = sync.OnceValues(func() (*Shell, error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
 	_ = ln.Close()
 	app := application.New(application.Options{Name: "test", Server: application.ServerOptions{Host: "127.0.0.1", Port: port}})
-	s := New(app, plat, nil)
+	s := New(app, &dragPlat{Fake: &platform.Fake{}}, nil)
 	go func() { _ = app.Run() }()
-	t.Cleanup(app.Quit)
 	up := make(chan struct{})
 	go func() { s.onMain(func() {}); close(up) }()
 	select {
 	case <-up:
+		return s, nil
 	case <-time.After(10 * time.Second):
-		t.Fatal("the app did not start")
+		return nil, errors.New("the app did not start")
 	}
-	return app, s
-}
+})
 
-// One test, because Wails allows one application per process.
 func TestDragKeepsThePanel(t *testing.T) {
-	f := &platform.Fake{}
-	p := &dragPlat{Fake: f}
-	app, s := startShell(t, p)
+	s, err := shared()
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, p := s.app, s.plat.(*dragPlat)
+	f := p.Fake
 
 	// A listener gets the events of its name in emit order, so what it gets before the test's own
 	// "end" is everything the code under test emitted.
@@ -77,7 +79,7 @@ func TestDragKeepsThePanel(t *testing.T) {
 	for _, name := range []string{"drag:started", "panel:show", "panel:open-tab"} {
 		ch := make(chan any, 100)
 		events[name] = ch
-		app.Event.On(name, func(e *application.CustomEvent) { ch <- e.Data })
+		t.Cleanup(app.Event.On(name, func(e *application.CustomEvent) { ch <- e.Data }))
 	}
 	emitted := func(name string) (n int) {
 		t.Helper()

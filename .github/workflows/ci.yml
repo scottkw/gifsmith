@@ -70,7 +70,9 @@ jobs:
           golangci-lint run . ./internal/...
 
       - name: Server build
-        run: CGO_ENABLED=0 go build -tags server .
+        run: |
+          CGO_ENABLED=0 go build -tags server .
+          CGO_ENABLED=0 go test -tags server ./internal/shell -count=1
 
       - name: Frontend tests
         run: pnpm --dir frontend run test

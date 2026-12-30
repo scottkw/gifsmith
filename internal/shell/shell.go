@@ -174,6 +174,9 @@ func (s *Shell) visible(w *application.WebviewWindow) (v bool) {
 func (s *Shell) Toggle() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.dragging.Load() {
+		return
+	}
 	if s.visible(s.panel) {
 		s.onMain(func() { s.panel.Hide() })
 		return
@@ -184,10 +187,14 @@ func (s *Shell) Toggle() {
 func (s *Shell) Show() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.dragging.Load() {
+		return
+	}
 	s.show("")
 }
 
-// ShowOn shows the panel for a caller whose next event switches to the library tab.
+// ShowOn shows the panel for a caller whose next event switches to the library tab. It needs no
+// dragging check: that caller, the failed menu bar copy, waits for the turn a drag holds.
 func (s *Shell) ShowOn(tab string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -197,6 +204,7 @@ func (s *Shell) ShowOn(tab string) {
 // show shows the panel. tab names the library tab the caller opens next ("" = none), so the page
 // fetches nothing for the provider tab it is about to leave.
 func (s *Shell) show(tab string) {
+	s.plat.EndPress() // a press from before this show starts no drag
 	app, err := s.plat.FrontmostApp()
 	if err != nil {
 		log.Printf("frontmost app: %v", err)
@@ -217,6 +225,9 @@ func (s *Shell) show(tab string) {
 func (s *Shell) ShowTab(tab string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.dragging.Load() {
+		return
+	}
 	visible := s.visible(s.panel)
 	if !visible {
 		s.show(tab)
@@ -259,6 +270,9 @@ func (s *Shell) settingsInactive() {
 func (s *Shell) Hide() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.dragging.Load() {
+		return
+	}
 	s.onMain(func() { s.panel.Hide() })
 }
 
@@ -274,6 +288,9 @@ func (s *Shell) Previous() platform.App {
 func (s *Shell) OpenSettings() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.dragging.Load() {
+		return
+	}
 	s.onMain(func() { s.panel.Hide() })
 	if !s.visible(s.settings) { // a re-open keeps the app captured at the first open
 		app, err := s.plat.FrontmostApp()
