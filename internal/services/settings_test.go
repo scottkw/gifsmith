@@ -760,11 +760,28 @@ func TestSetLaunchAtLoginSwitchedOff(t *testing.T) {
 			f.svc.Platform.(*platform.Fake).NeedsApproval = tc.needsApproval
 			snap, err := f.svc.SetLaunchAtLogin(context.Background(), true)
 			wantSettingsErr(t, err, tc.wantKind)
-			// Disable would remove the entry the user has to turn on.
-			if snap.LaunchAtLogin || f.svc.Store.Get().LaunchAtLogin || len(*f.events) != 0 || as.disables != 0 {
-				t.Errorf("snap %v, pref %v, events %v, disables %d; want all unchanged", snap.LaunchAtLogin, f.svc.Store.Get().LaunchAtLogin, *f.events, as.disables)
+			// Disable would remove the entry the user has to turn on. No event: the snapshot, which
+			// shows the OS state, is unchanged.
+			if snap.LaunchAtLogin || len(*f.events) != 0 || as.disables != 0 {
+				t.Errorf("snap %v, events %v, disables %d; want all unchanged", snap.LaunchAtLogin, *f.events, as.disables)
+			}
+			// The user asked for it, so a switched-off item is remembered; a plain failure is not.
+			if pref, want := f.svc.Store.Get().LaunchAtLogin, tc.wantKind == "login_item_off"; pref != want {
+				t.Errorf("pref %v, want %v", pref, want)
 			}
 		})
+	}
+}
+
+func TestSetLaunchAtLoginSwitchedOffWriteFailure(t *testing.T) {
+	logs := captureLog(t)
+	f := newSettings(t, "")
+	f.svc.Platform.(*platform.Fake).NeedsApproval = true
+	readOnlyDir(t, f.dir)
+	_, err := f.svc.SetLaunchAtLogin(context.Background(), true)
+	wantSettingsErr(t, err, "login_item_off")
+	if f.svc.Store.Get().LaunchAtLogin || !strings.Contains(logs.String(), "settings write failed: launchAtLogin") {
+		t.Errorf("pref %v, log %q; want the pref unsaved and the failure logged", f.svc.Store.Get().LaunchAtLogin, logs.String())
 	}
 }
 

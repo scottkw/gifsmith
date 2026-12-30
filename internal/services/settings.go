@@ -540,6 +540,11 @@ func (s *SettingsService) SetLaunchAtLogin(ctx context.Context, on bool) (Snapsh
 		}
 		if off {
 			log.Printf("autostart: the login item is switched off in System Settings")
+			// The user asked for it: keep that, for a launch after the item is allowed again. No
+			// settings:changed, the snapshot shows the OS state and an event changes nothing in it.
+			if _, err := s.Store.Update(func(p *settings.Prefs) error { p.LaunchAtLogin = true; return nil }); err != nil {
+				_ = writeFailed("launchAtLogin", err) // logs; the switched-off message is the one to show
+			}
 			return s.Snapshot(ctx), errLoginItemOff
 		}
 	}
