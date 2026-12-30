@@ -70,7 +70,8 @@ await input.press("ArrowRight");
 await A.locator("#tile-2[aria-selected=true]").waitFor({ timeout: 2000 });
 const third = await A.locator("#tile-2").boundingBox();
 const d3 = await menuBox("Large 3rd tile");
-if (Math.abs(d3.x + d3.width - (third.x - 8)) > 1 && d3.x !== 8) fail(`Large 3rd tile: menu at ${d3.x}, tile at ${third.x}`);
+// 152: the 320px menu ends 8px left of the third tile (x 480). Clamped against the inset is wrong here.
+if (Math.abs(d3.x - 152) > 1) fail(`Large 3rd tile: menu at ${d3.x}, tile at ${third.x}`);
 // A tile on the next row, whose top sits low in the panel: the menu moves up to clear the footer.
 await input.press("ArrowDown");
 await A.locator("#tile-5[aria-selected=true]").waitFor({ timeout: 2000 });
