@@ -2,9 +2,14 @@
 gsd_state_version: "1.0"
 milestone: v1.1
 milestone_name: Drag & Discover
+current_phase: 5
+current_phase_name: Stable Base & Klipy File Actions
 status: planning
-last_updated: "2026-12-29T23:42:20.000Z"
+stopped_at: Phase 5 UI-SPEC approved
+last_updated: "2026-12-30T00:01:45.906Z"
 last_activity: 2026-12-29
+last_activity_desc: v1.1 roadmap created (5 phases, 30 of 30 requirements mapped)
+state_head: deebb8ac376f2a7827ca2c0e277caf2a392c8d17
 progress:
   total_phases: 5
   completed_phases: 0
@@ -223,9 +228,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-29T23:42:20.000Z
-Stopped at: v1.1 roadmap approved; Phase 5 not started
-Resume file: None
+Last session: 2026-12-30T00:01:45.865Z
+Stopped at: Phase 5 UI-SPEC approved
+Resume file: .planning/phases/05-stable-base-klipy-file-actions/05-UI-SPEC.md
 
 ## Operator Next Steps
 
