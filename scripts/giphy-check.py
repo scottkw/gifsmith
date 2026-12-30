@@ -4,7 +4,7 @@
 #
 #   python3 -I scripts/giphy-check.py
 #
-# It spends at most 3 of your key's 100 requests per hour. The key is only in this program's memory:
+# It spends at most 4 of your key's 100 requests per hour. The key is only in this program's memory:
 # not in a file, an argument, an environment variable or the output.
 import getpass
 import json
@@ -65,20 +65,23 @@ def yes(value):
 
 
 def trending(base, key):
-    """30 real IDs, or none."""
-    status, headers, body = request("1. Trending", base, "/v1/gifs/trending", {"api_key": key, "limit": 30})
-    if status != 200:
-        if status is not None:
-            limit_headers(headers)
-        return []
-    return [item["id"] for item in answered(body)[0] if item and item.get("id")][:30]
+    """Up to 99 real IDs from two pages: with the made-up one, as many as the app's largest lookup."""
+    ids = []
+    for label, offset in (("1. Trending", 0), ("2. Trending, next page", 50)):
+        status, headers, body = request(label, base, "/v1/gifs/trending", {"api_key": key, "limit": 50, "offset": offset})
+        if status != 200:
+            if status is not None:
+                limit_headers(headers)
+            break
+        ids += [item["id"] for item in answered(body)[0] if item and item.get("id")]
+    return list(dict.fromkeys(ids))[:99]  # the pages can overlap
 
 
 def lookup(base, key, real):
     asked = real[:3] + [MADE_UP] + real[3:]
     # Exactly the app's parameters: no rating, and limit = the number of IDs.
     params = {"api_key": key, "ids": ",".join(asked), "limit": len(asked)}
-    status, headers, body = request("2. Lookup by ID", base, "/v1/gifs", params)
+    status, headers, body = request("3. Lookup by ID", base, "/v1/gifs", params)
     if status is None:
         return
     if status == 200:
@@ -108,7 +111,7 @@ def lookup(base, key, real):
 
 def clip_lookup(base, key, clip):
     params = {"api_key": key, "ids": clip, "limit": 1}
-    status, headers, body = request("3. Clip lookup", base, "/v1/content", params)
+    status, headers, body = request("4. Clip lookup", base, "/v1/content", params)
     if status != 200:
         if status is not None:
             limit_headers(headers)
@@ -149,9 +152,9 @@ def main(argv, base=API):
             if clip:
                 clip_lookup(base, key, clip)
             else:
-                print("3. Clip lookup: skipped (no Clip given)")
+                print("4. Clip lookup: skipped (no Clip given)")
         else:
-            print("No IDs to look up, so requests 2 and 3 were not sent.")
+            print("No IDs to look up, so no lookup was sent.")
         print("Copy the lines above into the chat.")
         return 0 if real else 1
     except BaseException as error:  # never a message or a traceback
@@ -168,7 +171,7 @@ def self_test():
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
     key = "selftest-key-123"
-    ids = ["real%02d" % i for i in range(30)]
+    ids = ["real%02d" % i for i in range(100)]
     seen, elsewhere, mode = [], [], [""]
 
     def answer(path, query):
@@ -179,7 +182,8 @@ def self_test():
             return 302, {"Location": other + path + "?api_key=" + key}, {}
         meta = {"status": 200, "response_id": "abc"}
         if path == "/v1/gifs/trending":
-            return 200, {}, {"data": [{"id": i} for i in ids], "meta": meta}
+            first = int(query["offset"][0])
+            return 200, {}, {"data": [{"id": i} for i in ids[first:first + int(query["limit"][0])]], "meta": meta}
         asked = query["ids"][0].split(",")
         if path == "/v1/content":
             if mode[0] == "403 clip":
@@ -196,6 +200,8 @@ def self_test():
             data = [None if i == MADE_UP else {"id": i} for i in reversed(asked)]
         else:  # "omit": the unknown ID is left out. The answer also repeats the key, which must not be printed.
             data = [{"id": i, "title": key} for i in asked if i != MADE_UP]
+        if mode[0] == "cut":
+            data = data[:50]
         headers = {"X-RateLimit-Remaining": "97", "X-RateLimit-Reset": key}
         return 200, headers, {"data": data, "meta": meta}
 
@@ -234,22 +240,23 @@ def self_test():
     limits = "limit headers: X-RateLimit-Remaining 97, X-RateLimit-Reset (not a number)"
     # (case, mode, Clip typed, requests expected, lines that must be printed)
     cases = [
-        ("unknown ID left out", "omit", clip, 3, [
-            "1. Trending: HTTP 200", "2. Lookup by ID: HTTP 200", "asked for 31, returned 30", "real IDs that came back: 30 of 30",
+        ("unknown ID left out", "omit", clip, 4, [
+            "1. Trending: HTTP 200", "3. Lookup by ID: HTTP 200", "asked for 100, returned 99", "real IDs that came back: 99 of 99",
             "made-up ID: left out", "order kept: yes", "response_id set: yes", "answer size: 0.00 MB", limits,
-            "3. Clip lookup: HTTP 200", "the Clip came back: yes", "it has an MP4: yes"]),
-        ("unknown ID as null", "null", "", 2, [
-            "asked for 31, returned 30", "made-up ID: returned empty", "order kept: no", "3. Clip lookup: skipped"]),
-        ("unknown ID as an empty object", "hollow", "", 2, ["asked for 31, returned 31", "made-up ID: returned empty", "order kept: yes"]),
-        ("whole answer 404", "404", "", 2, [
-            "2. Lookup by ID: HTTP 404", "made-up ID: made the whole answer fail", "limit headers: Retry-After 30"]),
-        ("empty answer without response_id", "synthetic", "", 2, [
-            "asked for 31, returned 0", "made-up ID: the whole answer came back empty", "response_id set: no"]),
-        ("401", "401", clip, 1, ["1. Trending: HTTP 401", "requests 2 and 3 were not sent"]),
-        ("403 on the Clip lookup", "403 clip", "clipID123", 3, ["3. Clip lookup: HTTP 403"]),
-        ("no Clip given", "omit", "", 2, ["3. Clip lookup: skipped"]),
+            "4. Clip lookup: HTTP 200", "the Clip came back: yes", "it has an MP4: yes"]),
+        ("unknown ID as null", "null", "", 3, [
+            "asked for 100, returned 99", "made-up ID: returned empty", "order kept: no", "4. Clip lookup: skipped"]),
+        ("unknown ID as an empty object", "hollow", "", 3, ["asked for 100, returned 100", "made-up ID: returned empty", "order kept: yes"]),
+        ("a lookup cut to 50", "cut", "", 3, ["asked for 100, returned 50", "real IDs that came back: 50 of 99"]),
+        ("whole answer 404", "404", "", 3, [
+            "3. Lookup by ID: HTTP 404", "made-up ID: made the whole answer fail", "limit headers: Retry-After 30"]),
+        ("empty answer without response_id", "synthetic", "", 3, [
+            "asked for 100, returned 0", "made-up ID: the whole answer came back empty", "response_id set: no"]),
+        ("401", "401", clip, 1, ["1. Trending: HTTP 401", "no lookup was sent"]),
+        ("403 on the Clip lookup", "403 clip", "clipID123", 4, ["4. Clip lookup: HTTP 403"]),
+        ("no Clip given", "omit", "", 3, ["4. Clip lookup: skipped"]),
         ("a redirect", "redirect first", clip, 1, ["1. Trending: HTTP 302"]),
-        ("a redirected lookup", "redirect lookup", "", 2, ["2. Lookup by ID: HTTP 302"]),
+        ("a redirected lookup", "redirect lookup", "", 3, ["3. Lookup by ID: HTTP 302"]),
         ("a connection error", "closed", clip, 0, ["1. Trending: no answer (URLError)\nNo IDs to look up"]),
         ("echo cannot be turned off", "no echo", "", 0, ["Stopped: GetPassWarning"]),
         ("a key as an argument", "argument", "", 0, ["Never pass the key"]),
@@ -286,7 +293,7 @@ def self_test():
                 problems.append("wrong Clip ID")
         if key in text:
             problems.append("THE KEY IS IN THE OUTPUT")
-        if (code == 0) != (requests >= 2):
+        if (code == 0) != (requests >= 3):
             problems.append("exit code %r" % code)
         print("%-4s %s" % ("FAIL" if problems else "ok", name))
         failures += ["%s: %s" % (name, p) for p in problems]
