@@ -878,15 +878,19 @@ func TestApplyStartup(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
 		pref, enabled bool
+		needsApproval bool // switched off in System Settings
 		wantEnables   int
 	}{
-		{"pref on, OS off", true, false, 1},
-		{"pref on, OS on", true, true, 0},
-		{"pref off, OS on", false, true, 0}, // never disables on launch
-		{"pref off, OS off", false, false, 0},
+		{"pref on, OS off", true, false, false, 1},
+		{"pref on, switched off in System Settings", true, false, true, 0},
+		{"pref on, OS on", true, true, false, 0},
+		{"pref off, OS on", false, true, false, 0}, // never disables on launch
+		{"pref off, OS off", false, false, false, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			logs := captureLog(t)
 			f := newSettings(t, "")
+			f.svc.Platform.(*platform.Fake).NeedsApproval = tc.needsApproval
 			as := f.svc.Autostart.(*fakeAutostart)
 			as.enabled = tc.enabled
 			if _, err := f.svc.Store.Update(func(p *settings.Prefs) error { p.LaunchAtLogin = tc.pref; return nil }); err != nil {
@@ -895,6 +899,9 @@ func TestApplyStartup(t *testing.T) {
 			f.svc.ApplyStartup()
 			if as.enables != tc.wantEnables || as.disables != 0 {
 				t.Errorf("enables %d, disables %d; want %d, 0", as.enables, as.disables, tc.wantEnables)
+			}
+			if n := strings.Count(logs.String(), "left alone"); (n == 1) != tc.needsApproval {
+				t.Errorf("log = %q, want one \"left alone\" line only when switched off", logs.String())
 			}
 		})
 	}

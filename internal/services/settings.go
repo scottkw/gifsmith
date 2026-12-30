@@ -571,8 +571,7 @@ func (s *SettingsService) LoginItemStatus(ctx context.Context) (bool, error) {
 }
 
 // ApplyStartup runs once at launch: when the pref is on and the OS reports the login item off,
-// register it again. It never disables. Risk (A4): IsEnabled also reports "off" for an item the user
-// switched off in System Settings, so this re-registers it; verify natively what register does then.
+// register it again, unless the user switched it off in System Settings. It never disables.
 func (s *SettingsService) ApplyStartup() {
 	if !s.Store.Get().LaunchAtLogin {
 		return
@@ -583,6 +582,8 @@ func (s *SettingsService) ApplyStartup() {
 		log.Printf("autostart: status failed at startup")
 	case on:
 		log.Printf("autostart: login item registered")
+	case s.Platform.LoginItemNeedsApproval():
+		log.Printf("autostart: switched off in System Settings, left alone")
 	default:
 		if err := s.Autostart.Enable(); err != nil {
 			log.Printf("autostart: re-enable at startup failed")
