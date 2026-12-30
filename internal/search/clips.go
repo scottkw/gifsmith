@@ -163,3 +163,9 @@ func (c *Clips) changed() {
 		c.OnChange()
 	}
 }
+
+// Unprove is a stub.
+func (c *Clips) Unprove() {}
+
+// Spent is a stub.
+func (c *Clips) Spent() bool { return false }

@@ -471,8 +471,8 @@ func TestProviders(t *testing.T) {
 			t.Errorf("ProviderStatus.%s is %v", typ.Field(i).Name, k)
 		}
 	}
-	if typ.NumField() != 3 {
-		t.Errorf("ProviderStatus has %d fields, want id, configured, clips", typ.NumField())
+	if typ.NumField() != 4 {
+		t.Errorf("ProviderStatus has %d fields, want id, configured, clips, clipsSpent", typ.NumField())
 	}
 }
 

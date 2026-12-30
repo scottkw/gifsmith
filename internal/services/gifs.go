@@ -31,6 +31,7 @@ type ProviderStatus struct {
 	ID         string `json:"id"`
 	Configured bool   `json:"configured"`
 	Clips      string `json:"clips"`
+	ClipsSpent bool   `json:"clipsSpent"`
 }
 
 // Providers reports the four fixed slots; clips is the Clips probe state

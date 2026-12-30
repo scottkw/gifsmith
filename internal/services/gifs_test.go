@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"gifsmith/internal/provider"
 	"gifsmith/internal/provider/fakeapi"
@@ -210,4 +211,117 @@ func TestDetailsClipsRefused(t *testing.T) {
 			}
 		})
 	}
+}
+
+// clipsProbe replaces the Clips probe with one that answers *err; unknown waits until it ran.
+func clipsProbe(f settingsFixture, err *error) {
+	f.clips.Probe = func(context.Context) error { f.probes.Add(1); return *err }
+}
+
+func probed(t *testing.T, f settingsFixture, n int32) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for f.probes.Load() < n || f.clips.State() == search.ClipsChecking {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d probes, clips %s", f.probes.Load(), f.clips.State())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// proven is Clips' private note that a GIFs call worked with this key.
+func proven(c *search.Clips) bool { return reflect.ValueOf(c).Elem().FieldByName("proven").Bool() }
+
+// 02 IN-10: two identical trending calls are two real requests now, and the probe still starts once.
+func TestIdenticalTrendingCallsProbeOnce(t *testing.T) {
+	f := storedKey(t, "", "uat-key-123")
+	ctx := context.Background()
+	for range 2 {
+		if _, err := f.gifs.Trending(ctx, "giphy", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s := waitClips(t, f.clips); s != search.ClipsEnabled || f.hits.Load() != 2 || f.probes.Load() != 1 {
+		t.Errorf("clips %s, %d requests, %d probes; want enabled, 2, 1", s, f.hits.Load(), f.probes.Load())
+	}
+}
+
+// 02 IN-10: wherever the GIPHY key is marked rejected, the proof goes with it.
+func TestRejectedKeyIsNoLongerProven(t *testing.T) {
+	for name, reject := range map[string]func(t *testing.T, f settingsFixture){
+		"search": func(t *testing.T, f settingsFixture) {
+			_, err := f.gifs.Search(context.Background(), "giphy", "revoked", "")
+			wantProviderErr(t, err, provider.KeyRejected, provider.GIPHY, 401)
+		},
+		"lookup": func(t *testing.T, f settingsFixture) {
+			_, err := f.gifs.Details(context.Background(), "giphy", []string{"revoked-1"})
+			wantProviderErr(t, err, provider.KeyRejected, provider.GIPHY, 401)
+		},
+		"Test in Settings": func(t *testing.T, f settingsFixture) {
+			if err := f.store.Set("giphy", "bad-key-123"); err != nil {
+				t.Fatal(err)
+			}
+			f.svc.Keys.Load()
+			wantProviderErr(t, f.svc.TestKey(context.Background(), "giphy"), provider.KeyRejected, provider.GIPHY, 401)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := storedKey(t, "", "uat-key-123")
+			ctx := context.Background()
+			var probeErr error = &provider.Error{Kind: provider.Timeout, Provider: provider.Clips}
+			clipsProbe(f, &probeErr)
+			if _, err := f.gifs.Trending(ctx, "giphy", ""); err != nil {
+				t.Fatal(err)
+			}
+			probed(t, f, 1)
+			reject(t, f)
+			probeErr = &provider.Error{Kind: provider.KeyRejected, Provider: provider.Clips, Status: 401}
+			st, err := f.gifs.CheckClips(ctx)
+			if st != "unknown" || err == nil {
+				t.Errorf("re-check after a rejected key: %q, %v; want unknown, not \"not approved\"", st, err)
+			}
+		})
+	}
+}
+
+// A rejected Clips search uses the same key, so it takes the proof back too.
+func TestRejectedClipsSearchIsNoLongerProven(t *testing.T) {
+	f := storedKey(t, "", "uat-key-123")
+	ctx := context.Background()
+	if _, err := f.gifs.Trending(ctx, "giphy", ""); err != nil {
+		t.Fatal(err)
+	}
+	if s := waitClips(t, f.clips); s != search.ClipsEnabled || !proven(f.clips) {
+		t.Fatalf("clips %s, proven %v", s, proven(f.clips))
+	}
+	_, err := f.gifs.Search(ctx, "clips", "revoked", "")
+	wantProviderErr(t, err, provider.KeyRejected, provider.Clips, 401)
+	if proven(f.clips) {
+		t.Error("the key still counts as proven")
+	}
+}
+
+// 02 IN-08: the webview is told when the one re-check is used up, in every row.
+func TestProvidersClipsSpent(t *testing.T) {
+	f := storedKey(t, "", "uat-key-123")
+	ctx := context.Background()
+	var probeErr error = &provider.Error{Kind: provider.Timeout, Provider: provider.Clips}
+	clipsProbe(f, &probeErr)
+	spent := func(want bool, when string) {
+		t.Helper()
+		for _, p := range f.gifs.Providers(ctx) {
+			if p.ClipsSpent != want {
+				t.Errorf("%s: %s clipsSpent = %v, want %v", when, p.ID, p.ClipsSpent, want)
+			}
+		}
+	}
+	if _, err := f.gifs.Trending(ctx, "giphy", ""); err != nil {
+		t.Fatal(err)
+	}
+	probed(t, f, 1)
+	spent(false, "after the probe")
+	if st, err := f.gifs.CheckClips(ctx); st != "unknown" || err == nil {
+		t.Fatalf("re-check: %q, %v", st, err)
+	}
+	spent(true, "after the re-check")
 }
