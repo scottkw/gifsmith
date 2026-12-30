@@ -213,15 +213,16 @@ await closed("⌘Y on a chip");
 // ---- Part 2: the actions act on the item shown, and every other key leaves the preview cleanly. ----
 // $Call.ByID numbers from frontend/bindings.
 const ID = { copy: 1012912345, paste: 1552752055, copyText: 1904424890, download: 2459290364, openPage: 393537743, setFavorite: 729267301 };
-// Records every bound call; uat.hold keeps one method's answer back; uat.title renames the first result.
+// Records every bound call and counts those unanswered; uat.hold keeps one method's answer back; uat.title renames the first result.
 await page.evaluate(`(() => {
   const real = window.fetch.bind(window);
-  const uat = (window.uat = { calls: [], hold: 0, release: null, title: "" });
+  const uat = (window.uat = { calls: [], pending: 0, hold: 0, release: null, title: "" });
   window.fetch = async (url, init) => {
     const call = String(url).includes("/wails/runtime") ? JSON.parse(init.body).args : null;
     if (call) uat.calls.push({ m: call.methodID, id: call.args?.[0]?.id });
     if (call && call.methodID === uat.hold) await new Promise((r) => (uat.release = r));
-    const res = await real(url, init);
+    uat.pending++;
+    const res = await real(url, init).finally(() => uat.pending--);
     if (!uat.title || call?.args?.[1] !== "longtitle") return res;
     const body = await res.json();
     body.items[0].title = uat.title;
@@ -248,6 +249,8 @@ const pos = (n, of, name) => wantFooter(`${n} of ${of} · ${name}`);
 const provider = async (key, placeholder) => {
   await page.keyboard.press(key);
   await until(`document.querySelector('input[role=combobox]').placeholder === ${JSON.stringify(placeholder)}`, placeholder);
+  // ⌘5 and ⌘6 read the library again and select its first item when the answer lands.
+  await until("window.uat.pending === 0", placeholder + ": calls still out");
 };
 // A first page still in flight would replace the results, and with them close the preview.
 const settled = async () => {

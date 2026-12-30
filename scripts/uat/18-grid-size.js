@@ -132,7 +132,7 @@ const clipped = await dialog.evaluate((menu) => {
   const list = menu.querySelector("[role=listbox]");
   return { rows: menu.querySelectorAll("[role=option]").length, bad: bad.map((el) => el.textContent), sideways: list.scrollWidth > list.clientWidth };
 });
-if (clipped.rows !== 15) fail("Recents menu rows " + clipped.rows);
+if (clipped.rows !== 16) fail("Recents menu rows " + clipped.rows);
 if (clipped.bad.length || clipped.sideways) fail("cut off at 278px: " + JSON.stringify(clipped));
 
 if (errors.length) fail("page error: " + errors[0]);
