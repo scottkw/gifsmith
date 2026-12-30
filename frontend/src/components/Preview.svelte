@@ -17,17 +17,29 @@
 
   // With previewUrl: two results can share an ID, and the old image must not stay for the next one.
   const key = $derived(`${gif.provider}:${gif.id}:${gif.previewUrl}`);
-  // False again for every new item; true once its full rendition has loaded.
-  let loaded = $derived.by(() => !key);
+  // How the small and the full rendition went; a new item starts over. A Clip's full one is its video.
+  type Load = '' | 'ok' | 'failed';
+  let small = $derived.by<Load>(() => {
+    void key;
+    return '';
+  });
+  let full = $derived.by<Load>(() => {
+    void key;
+    return '';
+  });
+  const dead = $derived(small === 'failed' && full === 'failed');
+  // Finer Gifs has one file: the small and the full rendition at once.
+  const one = (state: Load) => (small = full = state);
   const name = $derived((gif.title || 'Untitled GIF') + (gif.isClip ? ', MP4' : '') + (gif.ad ? ', ad' : ''));
 
-  // A video taken off the page can still load and start: empty it, so nothing is left playing.
-  function release(video: HTMLVideoElement) {
+  // An element taken off the page can go on loading, and a video can still start: empty it.
+  function release(el: HTMLImageElement | HTMLVideoElement) {
     return {
       destroy() {
-        video.pause();
-        video.removeAttribute('src');
-        video.load();
+        const video = el instanceof HTMLVideoElement ? el : null;
+        video?.pause();
+        el.removeAttribute('src');
+        video?.load();
       },
     };
   }
@@ -43,15 +55,62 @@
     }}
   >
     {#key key}
-      {#if gif.isClip}
-        <video use:release src={gif.downloadUrl} poster={gif.previewUrl} aria-label={name} autoplay muted loop playsinline
-        ></video>
-      {:else if gif.downloadUrl === gif.previewUrl}
-        <img src={gif.downloadUrl} alt={name} draggable="false" />
+      {#if dead}
+        <div class="dead">
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="8" cy="8" r="6.25" />
+            <path d="M8 4.75v3.75M8 11h.01" />
+          </svg>
+          <p>Couldn't load this {gif.isClip ? 'MP4' : 'GIF'}. Press ← → for another.</p>
+        </div>
       {:else}
-        <!-- The low rendition goes once the full one is there: a transparent GIF never shows both. -->
-        {#if !loaded}<img src={gif.previewUrl} alt="" draggable="false" />{/if}
-        <img class:waiting={!loaded} src={gif.downloadUrl} alt={name} draggable="false" onload={() => (loaded = true)} />
+        {#if gif.isClip && full !== 'failed'}
+          <video
+            use:release
+            src={gif.downloadUrl}
+            poster={gif.previewUrl}
+            aria-label={name}
+            autoplay
+            muted
+            loop
+            playsinline
+            onloadeddata={() => (full = 'ok')}
+            onerror={() => (full = 'failed')}
+          ></video>
+        {:else if gif.isClip}
+          <!-- The video failed: the Clip's GIF takes its place. -->
+          <img use:release src={gif.previewUrl} alt={name} draggable="false" onerror={() => (small = 'failed')} />
+        {:else if gif.downloadUrl === gif.previewUrl}
+          <img use:release src={gif.downloadUrl} alt={name} draggable="false" onload={() => one('ok')} onerror={() => one('failed')} />
+        {:else}
+          <!-- The low rendition goes once the full one is there: a transparent GIF never shows both.
+               It takes the name if the full one fails. -->
+          {#if full !== 'ok' && small !== 'failed'}
+            <img
+              use:release
+              src={gif.previewUrl}
+              alt={full === 'failed' ? name : ''}
+              draggable="false"
+              onload={() => (small = 'ok')}
+              onerror={() => (small = 'failed')}
+            />
+          {/if}
+          {#if full !== 'failed'}
+            <img
+              use:release
+              class:waiting={full !== 'ok'}
+              src={gif.downloadUrl}
+              alt={name}
+              draggable="false"
+              onload={() => (full = 'ok')}
+              onerror={() => (full = 'failed')}
+            />
+          {/if}
+        {/if}
+        <!-- Shows after 300 ms; the delay starts over with every new element. -->
+        {#if full === ''}
+          <span class="loading" role="status" aria-label="Loading"><span class="spinner"></span></span>
+        {/if}
       {/if}
     {/key}
     {#if gif.isClip}
@@ -98,6 +157,48 @@
   }
   .waiting {
     opacity: 0;
+  }
+  .loading {
+    position: absolute;
+    left: 8px;
+    bottom: 8px;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--scrim);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    visibility: hidden;
+    animation: appear 0s 0.3s forwards;
+  }
+  @keyframes appear {
+    to {
+      visibility: visible;
+    }
+  }
+  .dead {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    color: var(--text-secondary);
+    font: var(--body);
+  }
+  .dead p {
+    margin: 0;
+  }
+  .dead svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: var(--text-tertiary);
+    stroke-width: 1.5;
+    stroke-linecap: round;
   }
   /* .badge, .fav and .overlay: copied from Tile.svelte, which other phases are changing. */
   .badge {
