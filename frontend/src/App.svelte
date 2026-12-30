@@ -275,9 +275,9 @@
     // IN-04: Clips just became enabled, so an error stored before (e.g. GIPHY offline at boot) is stale.
     // Only on enabled: clearing on 'unknown' would re-probe after every failed probe.
     if (clipsEnabled && clipsState !== before && states.clips.status === 'error') setResults('clips', null, null);
-    // The Clips probe settled while Clips is on screen: its grid, or one re-probe for an unknown result.
+    // The Clips probe settled while Clips is on screen: its grid, or a new start for an unknown result.
     if (active === 'clips' && clipsEnabled) show('clips');
-    else if (active === 'clips' && clipsState === 'unknown' && states.clips.status !== 'error') recheckClips();
+    else if (active === 'clips' && clipsState === 'unknown' && states.clips.status !== 'error') bootClips();
   }
 
   // Choosing Clips while its result is unknown re-probes once (S2 skeleton meanwhile);
@@ -380,36 +380,44 @@
     }
   }
 
-  // Applies a snapshot and reselects `want` (default: the selected item); if it is gone, the
-  // selection clamps, which lands on the next item in flat order, else the previous one.
+  // A change Go has answered is newer than any read still in flight: that one is dropped (03 IN-01).
+  function supersedeReads() {
+    libSeq++;
+    libSlow = false;
+  }
+
+  // Applies a snapshot and reselects `want` (default: the selected item; '' = the first one); if it
+  // is gone, the selection clamps, which lands on the next item in flat order, else the previous one.
   function applyLibrary(snap: Library, want?: string) {
     const prev = want ?? (libTab && items[selected] ? keyOf(items[selected]) : '');
     library = snap;
     if (!libTab) return;
-    const i = libItems.findIndex((g) => keyOf(g) === prev);
+    const i = want === '' && libItems.length ? 0 : libItems.findIndex((g) => keyOf(g) === prev);
     selected = i >= 0 ? i : Math.min(Math.max(selected, 0), libItems.length - 1);
     if (!libItems[selected]) detailsOpen = false;
   }
 
-  // The Clips probe only means something after a GIPHY GIFs success with the key. Fetch GIPHY
-  // trending (usually cached) behind the S2 skeleton to give it one, then re-probe once if that
-  // did not start a probe; refreshProviders shows Clips when the probe lands.
+  // The Clips probe only means something after a GIPHY GIFs success with the key, so a start goes
+  // GIPHY first: its trending page, fetched into the GIPHY tab unless that holds current results,
+  // then one re-probe if that did not start a probe; refreshProviders shows Clips when it lands.
+  // Guarded as recheckClips is: a start for a replaced key ends silently and holds up no other.
+  let starting = -1; // the seq of the start in flight
   async function bootClips() {
     const s = states.clips;
     const mine = s.seq;
+    if (starting === mine) return;
+    starting = mine;
     s.status = 'idle';
     s.err = null;
-    try {
-      await trending('giphy', '');
-    } catch (e) {
-      if (mine !== s.seq || active !== 'clips' || clipsEnabled) return;
-      // No probe will run: show GIPHY's error here (a rejected key gets the Go to GIPHY message).
-      s.status = 'error';
-      s.err = providerError(e) ?? { kind: 'http', provider: 'giphy' };
-      now = s.errAt = Date.now();
-      return;
-    }
-    if (active === 'clips' && !clipsEnabled) recheckClips();
+    const g = states.giphy;
+    if (g.stale || !g.items.length) await runFirst('giphy', ''); // never rejects: it holds its error
+    if (starting === mine) starting = -1;
+    if (mine !== s.seq || active !== 'clips' || clipsEnabled) return;
+    if (g.status !== 'error') return recheckClips();
+    // No probe will run: show GIPHY's error here (a rejected key gets the Go to GIPHY message).
+    s.status = 'error';
+    s.err = g.err;
+    now = s.errAt = g.errAt;
   }
 
   // A later status replaces an earlier one, its action and its expiry; ms > 0 clears it after ms.
@@ -492,7 +500,9 @@
   async function removeChip() {
     const q = chips[chip];
     try {
-      library = await removeSearch(active, q);
+      const lib = await removeSearch(active, q);
+      supersedeReads();
+      library = lib;
     } catch {
       return;
     }
@@ -574,6 +584,7 @@
   async function runFirst(p: SlotId, q: string) {
     const s = states[p];
     const call = (cursor: string) => (q ? search(p, q, cursor) : trending(p, cursor));
+    s.stale = false; // fetching with the current settings now (04 IN-F04)
     s.q = q;
     s.status = s.items.length ? 'refreshing' : 'loading';
     try {
@@ -897,6 +908,7 @@
   async function mutate(call: () => Promise<Library>, list: LibraryId, want?: string): Promise<Library | null> {
     try {
       const lib = await call();
+      supersedeReads();
       applyLibrary(lib, want);
       return lib;
     } catch {
