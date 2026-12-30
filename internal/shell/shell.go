@@ -24,8 +24,10 @@ type Shell struct {
 	panel *application.WebviewWindow
 	// settings is a normal titled window, created hidden once and never closed.
 	settings *application.WebviewWindow
-	trayMenu *application.Menu
-	openItem *application.MenuItem // tray "Open Gifsmith"; shows the Open hotkey
+	// openItem is the tray "Open Gifsmith" with the Open hotkey; openPlain replaces it while there is
+	// none, because removing an accelerator crashes Wails 3.2.0 (wailsapp/wails#6893).
+	openItem  *application.MenuItem
+	openPlain *application.MenuItem
 	// updateItem is the tray "Update to Gifsmith {latest}…" item, hidden until a check finds one.
 	updateItem *application.MenuItem
 	// OnSettingsInactive runs when Settings hides or loses focus (main: resume suspended hotkeys).
@@ -106,8 +108,8 @@ func New(app *application.App, plat platform.Platform, trayIcon []byte) *Shell {
 	tray := app.SystemTray.New()
 	tray.SetTemplateIcon(trayIcon)
 	menu := app.NewMenu()
-	s.trayMenu = menu
 	s.openItem = menu.Add("Open Gifsmith").OnClick(func(*application.Context) { s.Show() })
+	s.openPlain = menu.Add("Open Gifsmith").SetHidden(true).OnClick(func(*application.Context) { s.Show() })
 	// Key equivalents are display only: a tray menu takes keys only while it is open.
 	menu.Add("Settings…").SetAccelerator("CmdOrCtrl+,").OnClick(func(*application.Context) { s.OpenSettings() })
 	s.updateItem = menu.Add("Update to Gifsmith…").SetHidden(true).OnClick(func(*application.Context) { s.RevealUpdates() })
@@ -174,12 +176,11 @@ func (s *Shell) ShowTab(tab string) {
 
 // SetOpenAccelerator shows accel as the tray Open Gifsmith key equivalent ("" = none: unregistered).
 func (s *Shell) SetOpenAccelerator(accel string) {
-	if accel == "" { // SetAccelerator("") is an error; a rebuilt menu omits the removed key equivalent
-		s.openItem.RemoveAccelerator()
-		s.trayMenu.Update() // dispatches to the main thread itself
-		return
+	s.openItem.SetHidden(accel == "")
+	s.openPlain.SetHidden(accel != "")
+	if accel != "" { // SetAccelerator("") is an error
+		application.InvokeSync(func() { s.openItem.SetAccelerator(accel) }) // AppKit: main thread only
 	}
-	application.InvokeSync(func() { s.openItem.SetAccelerator(accel) }) // AppKit: main thread only
 }
 
 // SetUpdate shows the tray item for version ("" hides it). The MenuItem setters dispatch to the
