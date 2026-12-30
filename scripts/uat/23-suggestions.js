@@ -80,10 +80,26 @@ const saveKey = async () => {
 };
 
 await saveKey();
+// The Clips check spends a GIPHY request in the background: let it end before counting.
+await page.waitForFunction(
+  `import('/bindings/gifsmith/internal/services/index.ts').then((m) => m.GifService.Providers()).then((l) => l.some((p) => p.clips === 'enabled'))`,
+  null,
+  { timeout: 8000 },
+);
 
-// 1. What typing "cat" costs with no saved searches.
-await reset();
-await typed("cat");
+// 1. What typing "cat" costs with no saved searches: the Search calls, and the requests Go counted.
+const spent = () =>
+  page.evaluate(`import('/bindings/gifsmith/internal/services/index.ts').then((m) => m.SettingsService.RequestsLeft()).then((l) => 100 - l.giphy)`);
+const cost = async (q) => {
+  await clear();
+  await page.waitForTimeout(800); // an emptied box may fetch trending: not part of the cost
+  await reset();
+  const before = await spent();
+  await input.pressSequentially(q, { delay: 30 });
+  await page.waitForTimeout(800);
+  return (await spent()) - before;
+};
+const spentWithout = await cost("cat");
 const without = (await searches()).length;
 if (await row.count()) fail("chip row with no saved searches");
 await clear();
@@ -94,11 +110,11 @@ await save("giphy", "cats");
 await panelShow();
 await wantChips(["cats", "cat typing"], "empty box");
 
-await reset();
-await typed("cat");
+const spentWith = await cost("cat");
 const withSaved = (await searches()).length;
 await wantChips(["cats", "cat typing"], "typed cat");
 if (withSaved !== without || without !== 1) fail(`Search calls for "cat": ${withSaved} with saved searches, ${without} without`);
+same([spentWithout, spentWith], [1, 1], 'requests left used up by typing "cat", without and with saved searches');
 
 // 2. Tab runs the first chip: one search, at once, focus stays.
 await clear();
