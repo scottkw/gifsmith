@@ -683,8 +683,9 @@
         } else hide(); // no-op in the server build; nothing here depends on it
         return;
       case 'reveal':
-        // Show in Finder while the download toast is up; otherwise captured and ignored (never reloads).
+        // Show in Finder: the toast's action, or the last download once the toast is gone (nothing yet: Go refuses).
         if (toastAction?.hint === '⌘R') runToastAction();
+        else showDownload().catch(noop);
         return;
       // 'tab': bound, no effect; slot1–slot4: onMainKeydown.
     }
