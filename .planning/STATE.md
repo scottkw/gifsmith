@@ -5,16 +5,16 @@ milestone_name: Drag & Discover
 current_phase: 05
 current_phase_name: Stable Base & Klipy File Actions
 status: executing
-stopped_at: Completed 05-02-PLAN.md
-last_updated: "2026-12-30T01:38:54.514Z"
+stopped_at: Completed 05-03-PLAN.md
+last_updated: "2026-12-30T02:01:23.720Z"
 last_activity: 2026-12-29
 last_activity_desc: Phase 05 execution started
-state_head: 2da6b9aaa75243a80af0a5297e8170410c03a4fe
+state_head: f198a05f04ac95ccd162cabd00501035adbc6b8c
 progress:
   total_phases: 5
   completed_phases: 0
   total_plans: 7
-  completed_plans: 2
+  completed_plans: 3
   percent: 0
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-29)
 ## Current Position
 
 Phase: 05 (Stable Base & Klipy File Actions) — EXECUTING
-Plan: 3 of 7
+Plan: 4 of 7
 Status: Ready to execute
 Last activity: 2026-12-29 — Phase 05 execution started
 
@@ -89,6 +89,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 04 P08 | 91min | 3 tasks | 9 files |
 | Phase 05 P01 | 9 min | 2 tasks | 12 files |
 | Phase 05 P02 | 11 min | 2 tasks | 7 files |
+| Phase 05 P03 | 22 min | 2 tasks | 14 files |
 
 ## Accumulated Context
 
@@ -194,6 +195,8 @@ Recent decisions affecting current work:
 - [Phase 05]: 05-01: tray keeps two Open Gifsmith items toggled with SetHidden, because RemoveAccelerator crashes Wails 3.2.0 (wailsapp/wails#6893); wails3 3.2.0 writes its version to stderr
 - [Phase 05]: 05-02: a cancelled GifService call returns an empty page and nil; the panel also ignores the runtime's CancelledRejectionError, because the Go half alone clears only one of three cancel orderings
 - [Phase 05]: 05-02: the panel re-reads settings on panel:show, guarded by a settings:changed counter, so the setup card names the Open hotkey registered at launch
+- [Phase 05]: 05-03: a turn-on that macOS leaves off returns login_item_off, saves nothing and never calls Disable
+- [Phase 05]: 05-03: the login status read is dropped if settings:changed or an Open at login click overtook it; this also fixes 04-REVIEW IN-01
 
 ### Pending Todos
 
@@ -234,8 +237,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-30T01:38:54.476Z
-Stopped at: Completed 05-02-PLAN.md
+Last session: 2026-12-30T02:01:23.644Z
+Stopped at: Completed 05-03-PLAN.md
 Resume file: None
 
 ## Operator Next Steps
