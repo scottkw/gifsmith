@@ -93,7 +93,11 @@ for (const q of ["cats", LONG]) {
   await page.locator("#tile-0[aria-selected=true] img").waitFor({ timeout: 10000 });
   await page.waitForTimeout(1700);
 }
+// Esc asks GIPHY for trending again, and its answer closes an open menu: wait for it. A new list selects tile 0.
+await input.press("ArrowRight");
+await page.locator("#tile-1[aria-selected=true]").waitFor({ timeout: 2000 });
 await input.press("Escape");
+await page.locator("#tile-0[aria-selected=true] img").waitFor({ timeout: 10000 });
 await chipRow.waitFor({ timeout: 5000 });
 await page.locator(".spinner.busy").waitFor({ state: "detached", timeout: 10000 }); // the trending answer closes an open menu
 const longChip = page.locator("#chip-0");
