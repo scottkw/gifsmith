@@ -127,3 +127,12 @@ test('move and nearEnd take the column count (Small 5, Large 3)', () => {
   assert.equal(nearEnd(15, 20, 5), true);
   assert.equal(nearEnd(9, 20, 5), false);
 });
+
+test('routeKey maps Cmd+Y (no Shift) to preview, never inside a composition', () => {
+  assert.equal(key('y', { metaKey: true }), 'preview');
+  assert.equal(key('Y', { metaKey: true }), 'preview');
+  assert.equal(key('y', { metaKey: true, shiftKey: true }), 'none');
+  assert.equal(key('y'), 'none');
+  assert.equal(key('y', { metaKey: true, isComposing: true }), 'none');
+  assert.equal(key('y', { metaKey: true, keyCode: 229 }), 'none');
+});

@@ -67,7 +67,7 @@ const dialog = A.locator("[role=dialog][aria-label=Actions]");
 await input.press("Meta+k");
 await dialog.waitFor({ timeout: 2000 });
 const labels = (await dialog.locator("[role=option]").allInnerTexts()).map((t) => t.split("\n")[0].trim());
-const want = "Copy GIF,Paste GIF,Copy Link,Paste Link,Copy Markdown,Paste Markdown,Download GIF,Copy Square GIF,Paste Square GIF,Add to Favorites,Show Details";
+const want = "Copy GIF,Paste GIF,Copy Link,Paste Link,Copy Markdown,Paste Markdown,Download GIF,Copy Square GIF,Paste Square GIF,Add to Favorites,Preview,Show Details";
 if (labels.join(",") !== want) fail("Klipy menu rows " + labels.join(","));
 await dialog.locator("input[role=combobox]").press("Escape");
 await dialog.waitFor({ state: "detached", timeout: 2000 });

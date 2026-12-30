@@ -17,6 +17,7 @@
     actionHint,
     onaction,
     onback,
+    backLabel = 'Close Details (Esc)',
     placeholder = null,
   }: {
     attribution: 'giphy' | 'klipy' | 'finer' | ''; // '' = nothing to attribute (empty library tab)
@@ -30,7 +31,8 @@
     actionLabel?: string;
     actionHint?: string;
     onaction?: () => void;
-    onback?: () => void; // Details: the Esc Back hint is a button doing what Esc does
+    onback?: () => void; // Details and preview: the Esc Back hint is a button doing what Esc does
+    backLabel?: string;
     // The selected item has no details: these hints replace every variant. remove = the filter box is empty.
     placeholder?: { tryAgain: boolean; remove: boolean } | null;
   } = $props();
@@ -41,7 +43,7 @@
 </script>
 
 {#snippet escBack()}
-  <button class="back" aria-label="Close Details (Esc)" onclick={onback}><b>Esc</b> Back</button>
+  <button class="back" aria-label={backLabel} onclick={onback}><b>Esc</b> Back</button>
 {/snippet}
 
 <footer>

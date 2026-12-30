@@ -52,6 +52,7 @@
   import { actionErrorText, downloadedText, errorState, libraryErrorText, pagingMessage, providerName, revokedMessage } from './lib/errors';
   import { buildActions, type ActionId, type ActionRow } from './lib/actions';
   import { move, nearEnd, routeKey } from './lib/grid';
+  import { positionText } from './lib/preview';
   import { flatItems, moveSectioned, sections } from './lib/library';
   import { placeInDetails, placeMenu } from './lib/popover';
   import { actionFor, colsFor, shortLabel, skeletonCount, tileHeight } from './lib/prefs';
@@ -62,6 +63,7 @@
   import DetailsPane from './components/DetailsPane.svelte';
   import LibraryGrid from './components/LibraryGrid.svelte';
   import Footer from './components/Footer.svelte';
+  import Preview from './components/Preview.svelte';
   import ProviderTabs from './components/ProviderTabs.svelte';
   import RecentSearches from './components/RecentSearches.svelte';
   import ResultGrid from './components/ResultGrid.svelte';
@@ -162,8 +164,8 @@
   let menuRows = $state<ActionRow[]>([]);
   let menuAt = $state({ left: 0, top: 0 });
   let menu = $state<ActionMenu>();
-  // ⌘I Details shows the selected item of the current grid over the content area (D-10).
-  let detailsOpen = $state(false);
+  // ⌘I Details or ⌘Y preview: one layer at a time, showing the selected item of the current grid (D-10).
+  let view = $state<'' | 'details' | 'preview'>('');
 
   // Favorites / Recents (⌘5 / ⌘6) replace the provider grid while libTab is set; not persisted (D-22).
   let libTab = $state<LibraryId | null>(null);
@@ -187,9 +189,9 @@
   const primary = $derived(actionFor(prefs.primaryAction as ActionId, 'copy', items[selected]));
   const secondary = $derived(actionFor(prefs.secondaryAction as ActionId, 'paste', items[selected]));
   const libName = $derived(libTab ? libraryTab(libTab).label : '');
-  const detail = $derived(detailsOpen ? items[selected] : undefined);
-
-  const footerCenter = $derived(status || items[selected]?.title || '');
+  const shown = $derived(view ? items[selected] : undefined); // the item of the open layer, either one
+  const detail = $derived(view === 'details' ? shown : undefined);
+  const previewing = $derived(view === 'preview' && !!shown);
   const busy = $derived(!libTab && (cur.status === 'loading' || cur.status === 'refreshing'));
   // Library attribution follows the selected item's provider; nothing selected, nothing shown.
   const attribution = $derived(
@@ -249,6 +251,14 @@
       : null,
   );
   const retryAt = $derived(errView?.retryAt ?? pageView?.state?.retryAt);
+  // In the preview the footer counts; at the last loaded item a failed next page says so instead.
+  const footerCenter = $derived(
+    status ||
+      (!previewing
+        ? items[selected]?.title || ''
+        : (!libTab && selected === items.length - 1 && pageView?.note) ||
+          positionText(selected, items.length, !libTab && !!cur.next, items[selected].title)),
+  );
 
   // Rate-limit countdown: refresh the copy once a minute and exactly when the window ends.
   $effect(() => {
@@ -306,6 +316,9 @@
 
   onMount(async () => {
     input.focus();
+    // A click elsewhere only orders the panel out: this is how the page learns that it was hidden,
+    // and a playing Clip must stop then.
+    document.addEventListener('visibilitychange', () => document.hidden && view === 'preview' && (view = ''));
     motionQuery.addEventListener('change', (e) => (reducedMotion = e.matches));
     Events.On('budget:changed', (e) => {
       budgetEvents++;
@@ -317,7 +330,8 @@
     Events.On('panel:show', () => {
       readRequests();
       clearTimeout(hideTimer); // a copy just before this show must not hide the panel again (02 IN-07)
-      menuOpen = detailsOpen = false; // never reopen on their own
+      menuOpen = false; // never reopen on their own
+      view = '';
       endChip();
       now = Date.now();
       // A toast with an action (the download toast) outlives a hide inside its 5 s: a TCC prompt can hide the panel.
@@ -396,7 +410,7 @@
     if (!libTab) return;
     const i = want === '' && libItems.length ? 0 : libItems.findIndex((g) => keyOf(g) === prev);
     selected = i >= 0 ? i : Math.min(Math.max(selected, 0), libItems.length - 1);
-    if (!libItems[selected]) detailsOpen = false;
+    if (!libItems[selected]) view = '';
   }
 
   // The Clips probe only means something after a GIPHY GIFs success with the key, so a start goes
@@ -473,6 +487,7 @@
   // No search while an IME composition is open; compositionend calls this again.
   function onInput(e?: Event) {
     endChip(); // any edit, composition updates included
+    if (view === 'preview') view = ''; // typing, paste, Backspace, undo and IME all come through here
     if ((e as InputEvent | undefined)?.isComposing) return;
     clearTransient();
     clearTimeout(timer);
@@ -546,7 +561,8 @@
   }
 
   function switchTo(p: SlotId) {
-    menuOpen = detailsOpen = false;
+    menuOpen = false;
+    view = '';
     chip = -1;
     if (p !== active || libTab) {
       if (p !== active) setLastProvider(p).catch(() => {}); // prefs_unreadable is reported in Settings › General
@@ -562,7 +578,8 @@
 
   // ⌘5 / ⌘6: the library renders from the saved snapshot; reloaded on every switch (D-09).
   function switchLib(id: LibraryId) {
-    menuOpen = detailsOpen = false;
+    menuOpen = false;
+    view = '';
     chip = -1;
     clearTimeout(timer); // a pending provider search must not fire for the filter text
     if (libTab !== id) {
@@ -629,7 +646,8 @@
     if (p === active) {
       endChip();
       selected = s.items.length ? 0 : -1;
-      menuOpen = detailsOpen = false; // its item is gone
+      menuOpen = false;
+      view = ''; // its item is gone
     }
   }
 
@@ -671,7 +689,7 @@
   function onKeydown(e: KeyboardEvent) {
     const a = routeKey(e);
     // A printable key closes Details and goes on to the input as usual.
-    if (detail && a === 'none' && e.key.length === 1 && !e.metaKey && !e.ctrlKey) detailsOpen = false;
+    if (detail && a === 'none' && e.key.length === 1 && !e.metaKey && !e.ctrlKey) view = '';
     if (a === 'none') return;
     if (chip >= 0 && chipKey(a)) return e.preventDefault();
     // 03 IN-02: ⌘⌫ acts only with the caret at the start of the focused field (the search input or the
@@ -685,10 +703,10 @@
       case 'right':
       case 'up':
       case 'down':
-        // In Details ← → step through the grid's items (clamped) and the pane follows; ↑ ↓ do nothing.
-        if (detail && (a === 'up' || a === 'down')) return;
+        // Under Details or the preview ← → step through the grid's items (clamped); ↑ ↓ do nothing.
+        if (shown && (a === 'up' || a === 'down')) return;
         // ↑ from the grid's first row, or ↓ with no grid, selects the first chip.
-        if (chips.length && !detail && ((a === 'up' && gridShown && selected < cols) || (a === 'down' && !gridShown))) {
+        if (chips.length && !shown && ((a === 'up' && gridShown && selected < cols) || (a === 'down' && !gridShown))) {
           chip = 0;
           select(-1);
           return;
@@ -703,6 +721,7 @@
         return;
       case 'favorite':
       case 'details':
+      case 'preview':
         runAction(a);
         return;
       case 'remove':
@@ -731,7 +750,7 @@
         toggleMenu();
         return;
       case 'escape':
-        if (detail) detailsOpen = false; // selection kept
+        if (shown) view = ''; // selection kept
         else if (query) {
           query = '';
           onInput();
@@ -743,7 +762,7 @@
         return;
       case 'tab':
         // SRCH-11: runs the chosen chip, else the first. Never on a held key: each run is a request.
-        if (!e.repeat && !e.shiftKey && !detail && query.trim() && chips.length) runChip(chips[Math.max(chip, 0)]);
+        if (!e.repeat && !e.shiftKey && !shown && query.trim() && chips.length) runChip(chips[Math.max(chip, 0)]);
         return;
       // slot1–slot4: onMainKeydown.
     }
@@ -783,6 +802,7 @@
     // ⌘, from any panel context (search, setup card key field, action menu): Go hides the panel first.
     if (a === 'settings') {
       e.preventDefault();
+      if (view === 'preview') view = '';
       openSettings().catch(() => {}); // nothing to show: the tray's Settings… still works
     } else if (a.startsWith('slot')) {
       e.preventDefault();
@@ -798,19 +818,20 @@
     if (menuOpen) return closeMenu();
     const g = items[selected];
     const tile = document.getElementById(`tile-${selected}`);
-    if (!g || !(tile || detail)) return;
+    if (!g || !(tile || shown)) return;
     const inDetails = !!detail;
     menuRows = buildActions({
       gif: g,
       tab: libTab ?? 'provider',
       inDetails,
+      inPreview: previewing,
       favorited: favKeys.has(keyOf(g)),
       primary,
       secondary,
     });
     menuOpen = true;
     await tick(); // measure the rendered menu, then place it before the browser paints
-    if (inDetails || !tile) {
+    if (shown || !tile) {
       menuAt = placeInDetails(menu!.height());
       menu!.focus();
       return;
@@ -861,7 +882,8 @@
         if (g?.pageUrl) openItem(g, openPage);
         return;
       case 'details':
-        if (g) detailsOpen = !detailsOpen; // the panel stays open
+      case 'preview':
+        if (g) view = view === id ? '' : id; // each key replaces the other layer; the panel stays open
         return;
       case 'download':
         downloadItem();
@@ -1064,7 +1086,7 @@
       role="combobox"
       aria-expanded={items.length > 0}
       aria-controls="grid"
-      aria-activedescendant={chip >= 0 ? `chip-${chip}` : selected >= 0 && !detail ? `tile-${selected}` : undefined}
+      aria-activedescendant={chip >= 0 ? `chip-${chip}` : selected >= 0 && !shown ? `tile-${selected}` : undefined}
       aria-describedby={note ? 'request-note' : undefined}
     />
     {#if busy}
@@ -1082,7 +1104,8 @@
 
   <ProviderTabs {active} lib={libTab} {clipsEnabled} onswitch={switchTo} onlib={switchLib} />
 
-  <section class="content" aria-busy={statuses === null || (!!libTab && !library)}>
+  <!-- The grid stays mounted and laid out under the preview: ← → move its selection and load pages. -->
+  <section class="content" class:under={previewing} aria-busy={statuses === null || (!!libTab && !library)}>
     <!-- Details covers the content area; the grid stays mounted underneath so ← → move its selection. -->
     {#if detail}
       <div class="details-layer">
@@ -1241,6 +1264,15 @@
     </div>
   </section>
 
+  {#if previewing}
+    <Preview
+      gif={items[selected]}
+      favorite={libTab !== 'favorites' && favKeys.has(keyOf(items[selected]))}
+      {overlay}
+      onmenu={() => contextMenu(-1)}
+    />
+  {/if}
+
   {#if menuOpen}
     <ActionMenu bind:this={menu} rows={menuRows} {...menuAt} onrun={runAction} onclose={closeMenu} />
   {/if}
@@ -1248,7 +1280,7 @@
   <!-- With filter text ⌘⌫ edits it, so the library's Remove hint is not offered. -->
   <Footer
     {attribution}
-    hints={detail ? 'details' : libTab && !items[selected] ? 'none' : libTab && !query ? 'library' : 'provider'}
+    hints={shown ? 'details' : libTab && !items[selected] ? 'none' : libTab && !query ? 'library' : 'provider'}
     primary={shortLabel(primary)}
     secondary={shortLabel(secondary)}
     text={footerCenter}
@@ -1258,8 +1290,9 @@
     actionLabel={toastAction?.label}
     actionHint={toastAction?.hint}
     onaction={runToastAction}
+    backLabel={previewing ? 'Close Preview (Esc)' : undefined}
     onback={() => {
-      detailsOpen = false; // the Esc path: selection kept
+      view = ''; // the Esc path: selection kept
       input.focus();
     }}
   />
@@ -1267,6 +1300,7 @@
 
 <style>
   main {
+    position: relative; /* the preview covers it, down to the footer */
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -1346,6 +1380,9 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
+  }
+  .content.under {
+    visibility: hidden;
   }
   /* The grid or state below the chip row: 364px, or 332px under chips. */
   .view {
