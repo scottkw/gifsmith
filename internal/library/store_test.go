@@ -140,8 +140,8 @@ func TestSnapshotListsNeverNil(t *testing.T) {
 }
 
 func TestValidate(t *testing.T) {
-	ok := gifN(provider.GIPHY, "a")
-	ok.PageURL, ok.SourceURL = "https://"+host+"/gifs/a", "https://example.org/x"
+	ok := gifN(provider.Klipy, "a")
+	ok.SourceURL = "https://example.org/x"
 	if err := Validate(ok, allow); err != nil {
 		t.Fatalf("valid gif: %v", err)
 	}
@@ -157,8 +157,8 @@ func TestValidate(t *testing.T) {
 		"preview scheme":   func(g *provider.Gif) { g.PreviewURL = "javascript:alert(1)" },
 		"medium host":      func(g *provider.Gif) { g.MediumURL = "https://evil.test/m.gif" },
 		"gif host":         func(g *provider.Gif) { g.GifURL = "https://evil.test/g.gif" },
-		"page host":        func(g *provider.Gif) { g.PageURL = "https://evil.test/p" },
-		"page on finer":    func(g *provider.Gif) { g.Provider = provider.FinerGifs },
+		"page on klipy":    func(g *provider.Gif) { g.PageURL = "https://" + host + "/p" },
+		"page on finer":    func(g *provider.Gif) { g.Provider, g.PageURL = provider.FinerGifs, "https://"+host+"/p" },
 		"source http":      func(g *provider.Gif) { g.SourceURL = "http://example.org/x" },
 		"too many tags":    func(g *provider.Gif) { g.Tags = make([]string, 51) },
 		"long tag":         func(g *provider.Gif) { g.Tags = []string{strings.Repeat("t", 101)} },
@@ -170,11 +170,22 @@ func TestValidate(t *testing.T) {
 			t.Errorf("%s: err = %v, want ErrInvalid", name, err)
 		}
 	}
+	// GIPHY and Clips: provider and ID are all that is kept, so all that is checked.
+	for _, p := range []provider.ID{provider.GIPHY, provider.Clips} {
+		if err := Validate(provider.Gif{Provider: p, ID: "a"}, allow); err != nil {
+			t.Errorf("%s by ID: %v", p, err)
+		}
+		for _, id := range []string{"", strings.Repeat("a", 201)} {
+			if err := Validate(provider.Gif{Provider: p, ID: id}, allow); !errors.Is(err, ErrInvalid) {
+				t.Errorf("%s id of %d bytes: err = %v, want ErrInvalid", p, len(id), err)
+			}
+		}
+	}
 }
 
 func TestTouchInvalidNoWrite(t *testing.T) {
 	s := newStore(t)
-	g := gifN(provider.GIPHY, "a")
+	g := gifN(provider.Klipy, "a")
 	g.DownloadURL = "https://evil.test/a.gif"
 	if err := s.Touch(g); !errors.Is(err, ErrInvalid) {
 		t.Errorf("err = %v, want ErrInvalid", err)
@@ -244,7 +255,7 @@ func TestSetFavoriteCap(t *testing.T) {
 
 func TestSetFavoriteInvalid(t *testing.T) {
 	s := newStore(t)
-	g := gifN(provider.GIPHY, "a")
+	g := gifN(provider.Klipy, "a")
 	g.PreviewURL = "https://evil.test/p.gif"
 	if err := s.SetFavorite(g, true); !errors.Is(err, ErrInvalid) {
 		t.Errorf("err = %v, want ErrInvalid", err)
@@ -411,7 +422,7 @@ func TestUnknownVersionNeverOverwritten(t *testing.T) {
 // An entry that fails validation makes the whole file unreadable; it is never dropped silently.
 func TestInvalidEntryOnDiskIsUnreadable(t *testing.T) {
 	s := newStore(t)
-	g := gifN(provider.GIPHY, "a")
+	g := gifN(provider.Klipy, "a")
 	g.DownloadURL = "https://evil.test/a.gif"
 	b, _ := json.Marshal(listFile{Version: 1, Items: []Entry{{Gif: gifN(provider.GIPHY, "ok"), At: 1}, {Gif: g, At: 2}}})
 	if err := os.WriteFile(filepath.Join(s.Dir, "recents.json"), b, 0o600); err != nil {

@@ -57,6 +57,7 @@ func TestLibraryServiceErrorKinds(t *testing.T) {
 	ctx := context.Background()
 	l := libService(t)
 	bad := libGif("a")
+	bad.Provider = provider.Klipy
 	bad.DownloadURL = "https://evil.test/a.gif"
 	if _, err := l.SetFavorite(ctx, bad, true); actionKind(err) != "invalid_item" {
 		t.Errorf("invalid gif: %v, want invalid_item", err)
