@@ -80,6 +80,13 @@ export function LastProvider(): $CancellablePromise<string> {
 }
 
 /**
+ * LoginItemStatus is whether macOS has the login item on.
+ */
+export function LoginItemStatus(): $CancellablePromise<boolean> {
+    return $Call.ByID(1301912701);
+}
+
+/**
  * Params are the provider parameters for the next request: the defaults overlaid with the
  * stored choices. Clients call it on every request.
  */

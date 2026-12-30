@@ -1,6 +1,9 @@
 <script lang="ts" module>
   // Set by SettingsApp when settings:reveal arrives before this pane is mounted.
   export const pendingReveal = { updates: false };
+  // Open at login clicks: how many have started and how many set calls are still running, so
+  // SettingsApp can drop a status read that a click has overtaken.
+  export const loginToggles = { started: 0, open: 0 };
 </script>
 
 <script lang="ts">
@@ -39,6 +42,11 @@
   const gated = $derived(!initial.klipyFileActions); // a build constant: it never changes at run time
   let themeError = $state('');
   let loginError = $state('');
+  const savedLogin = $derived(initial.launchAtLogin); // changes only when the value does
+  $effect(() => {
+    savedLogin;
+    loginError = ''; // an old error no longer describes a box that changed
+  });
   let axOn = $state<boolean | null>(null); // null until the first read
   let axError = $state('');
   let axTimer: ReturnType<typeof setInterval> | undefined;
@@ -125,6 +133,8 @@
   async function toggleLogin() {
     const on = launchAtLogin; // bind:checked already flipped it
     loginError = '';
+    loginToggles.started++;
+    loginToggles.open++;
     try {
       await setLaunchAtLogin(on);
     } catch (e) {
@@ -133,9 +143,13 @@
       loginError =
         kind === 'not_in_applications'
           ? 'Move Gifsmith to the Applications folder, then try again.'
-          : kind === 'prefs_unreadable'
-            ? saveErrorText(kind)
-            : "Couldn't change Open at login. Try again.";
+          : kind === 'login_item_off'
+            ? 'macOS has this switched off. Turn on Gifsmith in System Settings → General → Login Items.'
+            : kind === 'prefs_unreadable'
+              ? saveErrorText(kind)
+              : "Couldn't change Open at login. Try again.";
+    } finally {
+      loginToggles.open--;
     }
   }
 

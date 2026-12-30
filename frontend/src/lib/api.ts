@@ -41,6 +41,8 @@ export const resetDownloadDir = () => SettingsService.ResetDownloadDir();
 export const resetSettings = () => SettingsService.ResetSettings();
 // The Automatic paste grant, read without prompting.
 export const accessibilityStatus = () => SettingsService.AccessibilityStatus();
+// Whether macOS has the login item on; rejects when it cannot be read.
+export const loginItemStatus = () => SettingsService.LoginItemStatus();
 // Go's services.SettingsError arrives as err.cause: { kind, slot? }.
 export const settingsError = (e: unknown): { kind: string; slot?: string; folder?: string } | null => providerError(e);
 // Verifies with a real trending call, then stores in the Keychain; rejects with a provider cause.
