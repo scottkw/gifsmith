@@ -832,6 +832,48 @@ func TestSetLaunchAtLoginWriteFailureRollsBack(t *testing.T) {
 	}
 }
 
+// 04 IN-09: with settings.json unreadable nothing could be saved, so the login item is not touched.
+func TestSetLaunchAtLoginUnreadableLeavesTheItemAlone(t *testing.T) {
+	captureLog(t)
+	f := newSettings(t, "")
+	ctx := context.Background()
+	as := f.svc.Autostart.(*fakeAutostart)
+	file := filepath.Join(f.dir, "settings.json")
+	if err := os.WriteFile(file, []byte("{nope"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.Store = settings.OpenStore(f.dir)
+	_, err := f.svc.SetLaunchAtLogin(ctx, true)
+	wantSettingsErr(t, err, "prefs_unreadable")
+	if as.enables != 0 || as.disables != 0 {
+		t.Errorf("enables %d, disables %d; want the login item untouched", as.enables, as.disables)
+	}
+	// A file repaired since launch works without a relaunch.
+	if err := os.WriteFile(file, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if snap, err := f.svc.SetLaunchAtLogin(ctx, true); err != nil || !snap.LaunchAtLogin {
+		t.Errorf("after repair: %+v, %v", snap, err)
+	}
+}
+
+// 04 IN-09: with the prior state unknown, a rollback could switch off an item the user had on.
+func TestSetLaunchAtLoginUnknownStateIsNotRolledBack(t *testing.T) {
+	logs := captureLog(t)
+	f := newSettings(t, "")
+	as := f.svc.Autostart.(*fakeAutostart)
+	as.enabled, as.statusErr = true, errors.New("boom")
+	readOnlyDir(t, f.dir)
+	_, err := f.svc.SetLaunchAtLogin(context.Background(), true)
+	wantSettingsErr(t, err, "prefs_write_failed")
+	if !as.enabled || as.disables != 0 {
+		t.Errorf("enabled %v, disables %d; want the item left on", as.enabled, as.disables)
+	}
+	if !strings.Contains(logs.String(), "not rolled back") {
+		t.Errorf("log = %q, want the skipped rollback", logs.String())
+	}
+}
+
 func TestApplyStartup(t *testing.T) {
 	for _, tc := range []struct {
 		name          string

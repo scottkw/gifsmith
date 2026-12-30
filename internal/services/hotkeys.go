@@ -33,7 +33,7 @@ type Hotkeys struct {
 
 	mu        sync.Mutex
 	bound     settings.Hotkeys     // canonical; what is registered unless suspended
-	failed    settings.Hotkeys     // stored combos macOS refused at Start; cleared when the slot is rebound
+	failed    settings.Hotkeys     // stored combos macOS refused; cleared when the slot is rebound
 	armed     map[string]time.Time // slot → Test deadline
 	suspended bool
 }
@@ -147,7 +147,7 @@ func (h *Hotkeys) Bind(slot, accel string) error {
 	old := *cur
 	if err := h.rebind(slot, c); err != nil {
 		if err == errHotkeyFailedLost {
-			*slotOf(&h.failed, slot) = old // still stored, no longer registered
+			*slotOf(&h.failed, slot) = cmp.Or(*slotOf(&h.failed, slot), old) // still stored, no longer registered
 		}
 		return err
 	}
@@ -155,11 +155,17 @@ func (h *Hotkeys) Bind(slot, accel string) error {
 	return nil
 }
 
-// Revert puts slot back to old, the value Bindings reported before a Bind the caller could not store.
-func (h *Hotkeys) Revert(slot, old string) error {
+// Revert puts slot back to old and failed, the values State reported before a Bind the caller could
+// not store. An error means macOS refused the stored combo, which is then reported as failed.
+func (h *Hotkeys) Revert(slot, old, failed string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.rebind(slot, old)
+	err := h.rebind(slot, old)
+	if err != nil {
+		failed = cmp.Or(failed, old)
+	}
+	*slotOf(&h.failed, slot) = failed
+	return err
 }
 
 // rebind moves slot from its current combo to c (canonical, already checked); h.mu is held.

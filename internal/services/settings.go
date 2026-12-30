@@ -45,7 +45,7 @@ type SettingsService struct {
 	DefaultDownloads string // ~/Downloads (bin/uat-downloads in the UAT build)
 
 	mu     sync.Mutex // serializes SaveKey, TestKey and RemoveKey end to end: the Keychain ends in the last call's state
-	hkMu   sync.Mutex // serializes SetHotkey: the Store ends with what is registered
+	hkMu   sync.Mutex // serializes SetHotkey, Suspend and Resume: the Store ends with what is registered
 	emitMu sync.Mutex // orders settings:changed events (changed)
 	// loginMu serializes login item changes and status reads, so a read never sees a half-done change.
 	loginMu sync.Mutex
@@ -519,6 +519,11 @@ func (s *SettingsService) SetLaunchAtLogin(ctx context.Context, on bool) (Snapsh
 			return s.Snapshot(ctx), errNotInApplications
 		}
 	}
+	// A no-op write first: with settings.json unreadable the login item is not touched, and a file
+	// repaired since launch is picked up here.
+	if _, err := s.Store.Update(func(*settings.Prefs) error { return errUnchanged }); !errors.Is(err, errUnchanged) {
+		return s.Snapshot(ctx), writeFailed("launchAtLogin", err)
+	}
 	op, apply, undo := "disable", s.Autostart.Disable, s.Autostart.Enable
 	if on {
 		op, apply, undo = "enable", s.Autostart.Enable, s.Autostart.Disable
@@ -546,7 +551,9 @@ func (s *SettingsService) SetLaunchAtLogin(ctx context.Context, on bool) (Snapsh
 	if err != nil {
 		werr := writeFailed("launchAtLogin", err)
 		// Put the login item back, so a reported failure means nothing changed (as SetHotkey).
-		if wasErr != nil || was != on {
+		if wasErr != nil {
+			log.Printf("autostart: not rolled back, the earlier state is unknown")
+		} else if was != on {
 			if err := undo(); err != nil {
 				log.Printf("autostart: rollback after the failed write failed")
 			}
@@ -597,7 +604,7 @@ func (s *SettingsService) SetHotkey(ctx context.Context, slot, accel string) (Sn
 	s.hkMu.Lock()
 	defer s.hkMu.Unlock()
 	s.Hotkeys.Resume()
-	was := s.Hotkeys.Bindings()
+	was, wasFailed := s.Hotkeys.State()
 	if err := s.Hotkeys.Bind(slot, accel); err != nil {
 		if s.Hotkeys.Bindings() != was { // the old combo did not come back either: the slot is unbound now
 			if slot == "open" && s.OnOpenHotkey != nil {
@@ -638,16 +645,10 @@ func (s *SettingsService) SetHotkey(ctx context.Context, slot, accel string) (Sn
 			return s.snapshotOf(p), nil
 		} // the stored combo registered now (it had failed at launch): update the tray and webviews
 	case errors.As(err, &dup):
-		if err := s.Hotkeys.Revert(slot, *slotOf(&was, slot)); err != nil { // registered = stored again
-			log.Printf("hotkey rollback failed: %s", slot)
-		}
-		return s.snapshotOf(p), dup
+		return s.revertHotkey(ctx, slot, was, wasFailed), dup
 	case err != nil:
 		werr := writeFailed("hotkeys."+slot, err)
-		if err := s.Hotkeys.Revert(slot, *slotOf(&was, slot)); err != nil { // registered = stored again
-			log.Printf("hotkey rollback failed: %s", slot)
-		}
-		return s.snapshotOf(p), werr
+		return s.revertHotkey(ctx, slot, was, wasFailed), werr
 	}
 	if slot == "open" && s.OnOpenHotkey != nil {
 		s.OnOpenHotkey(c)
@@ -655,11 +656,32 @@ func (s *SettingsService) SetHotkey(ctx context.Context, slot, accel string) (Sn
 	return s.changed(), nil
 }
 
+// revertHotkey undoes a Bind the Store refused, so registered = stored again. If macOS refuses that,
+// they differ and the tray and webviews are told.
+func (s *SettingsService) revertHotkey(ctx context.Context, slot string, was, wasFailed settings.Hotkeys) Snapshot {
+	if err := s.Hotkeys.Revert(slot, *slotOf(&was, slot), *slotOf(&wasFailed, slot)); err != nil {
+		log.Printf("hotkey rollback failed: %s", slot)
+		if slot == "open" && s.OnOpenHotkey != nil {
+			s.OnOpenHotkey(s.Hotkeys.Bindings().Open)
+		}
+		return s.changed()
+	}
+	return s.Snapshot(ctx)
+}
+
 // SuspendHotkeys unregisters every Gifsmith hotkey while a recorder is capturing keys.
-func (s *SettingsService) SuspendHotkeys(ctx context.Context) { s.Hotkeys.Suspend() }
+func (s *SettingsService) SuspendHotkeys(ctx context.Context) {
+	s.hkMu.Lock() // never between SetHotkey's Resume and Bind
+	defer s.hkMu.Unlock()
+	s.Hotkeys.Suspend()
+}
 
 // ResumeHotkeys registers them again; also called when the Settings window hides or loses focus.
-func (s *SettingsService) ResumeHotkeys(ctx context.Context) { s.Hotkeys.Resume() }
+func (s *SettingsService) ResumeHotkeys(ctx context.Context) {
+	s.hkMu.Lock()
+	defer s.hkMu.Unlock()
+	s.Hotkeys.Resume()
+}
 
 // TestHotkey makes slot's next press within 5 s emit hotkey:test {slot}.
 func (s *SettingsService) TestHotkey(ctx context.Context, slot string) error {

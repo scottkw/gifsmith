@@ -504,6 +504,88 @@ func TestSetHotkeyResumesFirst(t *testing.T) {
 	}
 }
 
+// 04 IN-B09: a recorder restarting mid-SetHotkey must not slip between its Resume and Bind.
+func TestSuspendAndResumeWaitForSetHotkey(t *testing.T) {
+	f, _ := settingsWithHotkeys(t)
+	ctx := context.Background()
+	combo := []string{"Cmd+Ctrl+Option+H", "Cmd+Ctrl+Option+J"}
+	for i, call := range []func(context.Context){f.svc.SuspendHotkeys, f.svc.ResumeHotkeys} {
+		done := make(chan struct{})
+		f.svc.OnOpenHotkey = func(string) { // runs inside SetHotkey
+			go func() { call(ctx); close(done) }()
+			select {
+			case <-done:
+				t.Errorf("call %d ran while SetHotkey was in progress", i)
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+		if _, err := f.svc.SetHotkey(ctx, "open", combo[i]); err != nil {
+			t.Fatal(err)
+		}
+		<-done
+	}
+}
+
+// 04 IN-10: a Bind that the store refuses must not forget that the stored combo never registered.
+func TestSetHotkeyRevertKeepsFailed(t *testing.T) {
+	f := newSettings(t, "")
+	reg := &fakeReg{fail: map[string]bool{DefaultOpenHotkey: true}}
+	f.svc.Hotkeys = &Hotkeys{Reg: reg, Actions: map[string]func(){}, Now: time.Now}
+	f.svc.Hotkeys.Start(f.svc.Store.Get().Hotkeys)
+	reg.fail = nil
+	readOnlyDir(t, f.dir)
+	snap, err := f.svc.SetHotkey(context.Background(), "open", "Cmd+Ctrl+Option+H")
+	wantSettingsErr(t, err, "prefs_write_failed")
+	if snap.Hotkeys.Open != "" || snap.HotkeysFailed.Open != DefaultOpenHotkey {
+		t.Errorf("Open bound %q, failed %q; want unbound and still reported failed", snap.Hotkeys.Open, snap.HotkeysFailed.Open)
+	}
+}
+
+// 04 IN-03: macOS refuses the stored combo during the rollback, so the tray and webviews are told.
+func TestSetHotkeyFailedRollbackIsReported(t *testing.T) {
+	f, reg := settingsWithHotkeys(t)
+	ctx := context.Background()
+	var tray []string
+	f.svc.OnOpenHotkey = func(a string) { tray = append(tray, a) }
+	readOnlyDir(t, f.dir)
+	reg.fail = map[string]bool{DefaultOpenHotkey: true}
+	_, err := f.svc.SetHotkey(ctx, "open", "Cmd+Ctrl+Option+H")
+	wantSettingsErr(t, err, "prefs_write_failed")
+	// The new combo stays live; the stored one is not registered.
+	bound, failed := f.svc.Hotkeys.State()
+	if bound.Open != "Cmd+Ctrl+Option+H" || failed.Open != DefaultOpenHotkey {
+		t.Errorf("Open bound %q, failed %q", bound.Open, failed.Open)
+	}
+	if !reflect.DeepEqual(tray, []string{"Cmd+Ctrl+Option+H"}) || !reflect.DeepEqual(*f.events, []string{"settings:changed"}) {
+		t.Errorf("tray %v, events %v; want both told", tray, *f.events)
+	}
+	// Losing that combo too must go on reporting the stored one, not the one never saved.
+	reg.fail = map[string]bool{"Cmd+Ctrl+Option+H": true, "Cmd+Ctrl+Option+J": true}
+	_, err = f.svc.SetHotkey(ctx, "open", "Cmd+Ctrl+Option+J")
+	wantSettingsErr(t, err, "hotkey_register_failed_lost")
+	if _, failed := f.svc.Hotkeys.State(); failed.Open != DefaultOpenHotkey {
+		t.Errorf("failed Open = %q, want the stored %q", failed.Open, DefaultOpenHotkey)
+	}
+}
+
+// The same when a clear cannot be undone: the slot is unbound and says so.
+func TestSetHotkeyFailedRollbackOfAClear(t *testing.T) {
+	f, reg := settingsWithHotkeys(t)
+	ctx := context.Background()
+	if _, err := f.svc.SetHotkey(ctx, "favorites", "Cmd+Ctrl+Option+F"); err != nil {
+		t.Fatal(err)
+	}
+	*f.events = nil
+	readOnlyDir(t, f.dir)
+	reg.fail = map[string]bool{"Cmd+Ctrl+Option+F": true}
+	_, err := f.svc.SetHotkey(ctx, "favorites", "")
+	wantSettingsErr(t, err, "prefs_write_failed")
+	bound, failed := f.svc.Hotkeys.State()
+	if bound.Favorites != "" || failed.Favorites != "Cmd+Ctrl+Option+F" || len(*f.events) != 1 {
+		t.Errorf("bound %q, failed %q, events %v; want unbound, failed and reported", bound.Favorites, failed.Favorites, *f.events)
+	}
+}
+
 func TestBindClear(t *testing.T) {
 	f := newHotkeys(t, settings.Hotkeys{Recents: "Cmd+Ctrl+Option+R"})
 	if err := f.h.Bind("recents", ""); err != nil {

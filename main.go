@@ -108,6 +108,8 @@ func main() {
 
 	var sh *shell.Shell // set below, before app.Run; a second launch arrives only after Run starts
 	// No ApplicationShouldTerminateAfterLastWindowClosed: the hidden panel counts as closed.
+	// Never set LogLevel to Debug: Wails then logs every bound call's arguments, SaveKey's API key
+	// among them.
 	app := application.New(application.Options{
 		Name: "Gifsmith",
 		// One process owns the library, staging and the hotkey (WR-01): a second launch, including
