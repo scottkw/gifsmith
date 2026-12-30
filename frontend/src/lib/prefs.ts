@@ -33,6 +33,12 @@ export const DEFAULT_ACTIONS: { id: ActionId; label: string; short: string }[] =
   { id: 'download', label: 'Download GIF', short: 'Download' },
 ];
 
+// A Clip with no GIF URL has nothing to link (lib/actions hides those rows), so a text default runs the
+// file action on it: `fallback` is Copy for ↵, Paste for ⌘↵ (04 IN-F10).
+export function actionFor(setting: ActionId, fallback: 'copy' | 'paste', item?: { isClip: boolean; gifUrl?: string }): ActionId {
+  return item?.isClip && !item.gifUrl && /(Link|Markdown)$/.test(setting) ? fallback : setting;
+}
+
 // Footer short label of an action (UI-SPEC "Footer hints").
 export const shortLabel = (id: ActionId): string => DEFAULT_ACTIONS.find((a) => a.id === id)?.short ?? id;
 

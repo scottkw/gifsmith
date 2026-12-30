@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { colsFor, countryOptions, DEFAULT_ACTIONS, skeletonCount, tileHeight, languageOptions, ratingLabel, shortLabel } from './prefs.ts';
+import { actionFor, colsFor, countryOptions, DEFAULT_ACTIONS, skeletonCount, tileHeight, languageOptions, ratingLabel, shortLabel } from './prefs.ts';
 
 test('languageOptions puts Match System first, then languages by English name', () => {
   assert.deepEqual(languageOptions(['de', 'en'], 'en'), [
@@ -50,4 +50,17 @@ test('colsFor, tileHeight and skeletonCount per grid size; unknown is Medium', (
   assert.deepEqual(['small', 'medium', 'large', ''].map(colsFor), [5, 4, 3, 4]);
   assert.deepEqual(['small', 'medium', 'large', ''].map(tileHeight), [112, 144, 192, 144]);
   assert.deepEqual(['small', 'medium', 'large', ''].map(skeletonCount), [10, 8, 6, 8]);
+});
+
+test('a text default falls back to the file action on a Clip with no GIF URL (04 IN-F10)', () => {
+  const bare = { isClip: true, gifUrl: '' };
+  for (const id of ['copyLink', 'pasteLink', 'copyMarkdown', 'pasteMarkdown'] as const) {
+    assert.equal(actionFor(id, 'copy', bare), 'copy', `↵ ${id}`);
+    assert.equal(actionFor(id, 'paste', bare), 'paste', `⌘↵ ${id}`);
+    // A Clip with a GIF, a GIF, and no selection keep the setting.
+    for (const item of [{ isClip: true, gifUrl: 'https://x/y.gif' }, { isClip: false, gifUrl: '' }, undefined]) {
+      assert.equal(actionFor(id, 'copy', item), id);
+    }
+  }
+  for (const id of ['copy', 'paste', 'download'] as const) assert.equal(actionFor(id, 'paste', bare), id);
 });

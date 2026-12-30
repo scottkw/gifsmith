@@ -51,7 +51,7 @@
   import { move, nearEnd, routeKey } from './lib/grid';
   import { flatItems, moveSectioned, sections } from './lib/library';
   import { placeInDetails, placeMenu } from './lib/popover';
-  import { colsFor, shortLabel, skeletonCount, tileHeight } from './lib/prefs';
+  import { actionFor, colsFor, shortLabel, skeletonCount, tileHeight } from './lib/prefs';
   import { CHIP_MAX, SAVE_IDLE_MS, chipsVisible, shouldSave } from './lib/searches';
   import { applyTheme } from './lib/theme';
   import { CLIPS_ACCESS_MAILTO, LIBRARY_TABS, SLOTS, libraryTab, slotById, type LibraryId, type SlotId } from './lib/providers';
@@ -117,8 +117,6 @@
   let params = untrack(() => paramsOf(initial));
   // The latest settings, with the ↵/⌘↵ choices.
   let prefs = $state(untrack(() => initial));
-  const primary = $derived(prefs.primaryAction as ActionId);
-  const secondary = $derived(prefs.secondaryAction as ActionId);
   let settingsEvents = 0; // settings:changed count, so a slower snapshot read never overwrites a newer one
   function onSettings(s: SettingsSnapshot) {
     prefs = s;
@@ -182,6 +180,9 @@
   const favKeys = $derived(new Set(library?.favorites.map((e) => keyOf(e.gif)) ?? []));
   // What the selection indexes: the library's flat item list, or the provider grid.
   const items = $derived(libTab ? libItems : cur.items);
+  // What ↵ and ⌘↵ run on the selected item.
+  const primary = $derived(actionFor(prefs.primaryAction as ActionId, 'copy', items[selected]));
+  const secondary = $derived(actionFor(prefs.secondaryAction as ActionId, 'paste', items[selected]));
   const libName = $derived(libTab ? libraryTab(libTab).label : '');
   const detail = $derived(detailsOpen ? items[selected] : undefined);
 
