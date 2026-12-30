@@ -85,12 +85,18 @@ Plans:
 **Depends on**: Phase 5
 **Requirements**: DRAG-01, DRAG-02, DRAG-03, DRAG-04, DRAG-05
 **Success Criteria** (what must be TRUE):
-  1. With Accessibility permission off, the user drags a GIF from a provider grid (Klipy included), Favorites or Recents into another app, and it lands as the full animated file (MP4 for Clips). Finder, Messages, Mail, Notes and TextEdit are checked; any other app is recorded as tested or untested.
+  1. With Accessibility permission off, the user drags a GIF from a provider grid (Klipy included), Favorites or Recents into another app, and it lands as the full animated file (MP4 for Clips). Finder, Messages and TextEdit are checked; any other app is recorded as tested or untested (Apple's Mail and Notes: untested, user's decision of 2026-12-30).
   2. The panel gets out of the way during the drag, including over a full-screen app, and stays hidden after an accepted drop. If the drag is cancelled or refused, it returns with the same query and selection.
   3. Click, double-click, right-click and scrolling work as before, and dropping a GIF back on the panel does nothing.
   4. The user sees progress while the file downloads and an error if it fails. If they let go too early they are told to drag again, and that next drag starts at once.
   5. A GIF copied before a drag still pastes afterwards. An accepted drop appears in Recents, and the dropped file's name follows "hide file names".
-**Plans**: TBD
+**Plans**: 4 plans
+
+- [ ] 06-01-PLAN.md — One drag end to end, spike removed (wave 1)
+- [ ] 06-02-PLAN.md — Takeover, stale presses and panel guards in Go (wave 2)
+- [ ] 06-03-PLAN.md — Progress, texts and gesture rules in the page (wave 2)
+- [ ] 06-04-PLAN.md — Full checks and the user's session (wave 3)
+
 **UI hint**: yes
 
 **Native checks by the user**: Yes, for every criterion. Agents never send synthetic input; browser UAT covers only the gesture, progress and error states.
