@@ -92,7 +92,6 @@ Gifsmith never replaces itself. If any check fails, it deletes the download and 
 
 ## Known limits
 
-- **Klipy file actions are turned off** until Klipy gives written clearance for the temporary local copy that copying a GIF needs. On Klipy results, ↵ copies the GIF's link and ⌘↵ pastes the link. Copy GIF, Paste GIF, the square variants and Download are hidden.
 - **GIPHY Clips needs an approved GIPHY key.** GIPHY grants Clips access only on request (clips@giphy.com). With an ordinary key, the Clips tab explains how to ask.
 - **Pasting needs Accessibility access** (Settings → General → Automatic paste). Copying always works without it. Without the permission, paste actions copy the GIF and tell you to press ⌘V.
 - **Paste is verified** in TextEdit, Notes, Mail and Messages. Slack, Discord, Telegram and browser text fields are not tested yet.

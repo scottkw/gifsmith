@@ -1562,9 +1562,6 @@ func TestSetPrefDefaultActions(t *testing.T) {
 		_, err := f.svc.SetPref(ctx, "primaryAction", v)
 		wantSettingsErr(t, err, "invalid_value")
 	}
-	if snap := f.svc.Snapshot(ctx); snap.KlipyFileActions {
-		t.Error("Snapshot.klipyFileActions is true; the gate ships closed")
-	}
 }
 
 func TestSetPrefGridSize(t *testing.T) {
