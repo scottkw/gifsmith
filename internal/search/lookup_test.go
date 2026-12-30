@@ -11,7 +11,7 @@ import (
 	"gifsmith/internal/provider"
 )
 
-// lookupProv answers ByID with every asked ID except "gone" ones, and records each batch. A batch
+// lookupProv answers ByID with every asked ID except "gone" ones ("bad" ones are unusable), and records each batch. A batch
 // with a "dead" ID gets status404 (the whole batch); fail overrides the answer of request n (from 1).
 type lookupProv struct {
 	fakeProv
@@ -20,30 +20,33 @@ type lookupProv struct {
 	batches   [][]string
 }
 
-func (f *lookupProv) ByID(ctx context.Context, ids []string) ([]provider.Gif, error) {
+func (f *lookupProv) ByID(ctx context.Context, ids []string) ([]provider.Gif, []string, error) {
 	f.batches = append(f.batches, slices.Clone(ids))
 	if f.fail != nil {
 		if err := f.fail(len(f.batches)); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	items := []provider.Gif{}
+	items, unusable := []provider.Gif{}, []string(nil)
 	for _, id := range ids {
 		if strings.HasPrefix(id, "dead") {
 			status := f.status404
 			if status == 0 {
 				status = 404
 			}
-			return nil, &provider.Error{Kind: provider.HTTP, Provider: provider.GIPHY, Status: status}
+			return nil, nil, &provider.Error{Kind: provider.HTTP, Provider: provider.GIPHY, Status: status}
 		}
-		if !strings.HasPrefix(id, "gone") {
+		switch {
+		case strings.HasPrefix(id, "bad"):
+			unusable = append(unusable, id)
+		case !strings.HasPrefix(id, "gone"):
 			items = append(items, provider.Gif{ID: id})
 		}
 	}
-	return items, nil
+	return items, unusable, nil
 }
 
 func lookupSetup(p provider.ID) (*Service, *lookupProv) {
@@ -134,28 +137,85 @@ func TestLookupOneDeadID(t *testing.T) {
 
 // The split stops at 16 requests; what it did not get to is unchecked, never missing.
 func TestLookupStopsAt16Requests(t *testing.T) {
-	everyTenth := []int{0, 10, 20, 30, 40, 50, 60, 70, 80, 90}
-	for name, ids := range map[string][]string{"every tenth dead": numbered(100, everyTenth...), "all dead": numbered(100, func() []int {
-		all := make([]int, 100)
-		for i := range all {
-			all[i] = i
+	s, f := lookupSetup(provider.GIPHY)
+	ids := numbered(100, 0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48) // every fourth of the first half dead
+	got, err := s.Lookup(ctx, provider.GIPHY, ids)
+	found, unchecked := sorted(t, got)
+	if err != nil || len(f.batches) != 16 {
+		t.Fatalf("%d requests, %v; want 16", len(f.batches), err)
+	}
+	for _, id := range good(ids) {
+		if !slices.Contains(found, id) && !slices.Contains(unchecked, id) {
+			t.Errorf("good %s is in neither list, so it reads as removed", id)
 		}
-		return all
-	}()...)} {
+	}
+}
+
+// With no request of a lookup answered, a 400 or 404 may be about the request and not an ID (a moved
+// endpoint, a refused parameter): the error, never "removed". So too for a small batch truly dead.
+func TestLookupNothingAnswered(t *testing.T) {
+	all := make([]int, 100)
+	for i := range all {
+		all[i] = i
+	}
+	for _, status := range []int{404, 400} {
+		for name, tc := range map[string]struct {
+			ids      []string
+			requests int
+		}{
+			"five":      {numbered(5, 0, 1, 2, 3, 4), 9},
+			"two":       {numbered(2, 0, 1), 3},
+			"a hundred": {numbered(100, all...), 16},
+		} {
+			s, f := lookupSetup(provider.GIPHY)
+			f.status404 = status
+			got, err := s.Lookup(ctx, provider.GIPHY, tc.ids)
+			var pe *provider.Error
+			if !errors.As(err, &pe) || pe.Status != status || len(got.Items) != 0 || len(f.batches) != tc.requests {
+				t.Errorf("%s, all %d: %d requests, %+v, %v; want %d requests and the error", name, status, len(f.batches), got, err, tc.requests)
+			}
+		}
+	}
+	// One of the singles fails another way: still nothing answered, so the one dropped before it is not "removed".
+	s, f := lookupSetup(provider.GIPHY)
+	f.fail = func(n int) error {
+		if n == 3 {
+			return &provider.Error{Kind: provider.HTTP, Provider: provider.GIPHY, Status: 500}
+		}
+		return nil
+	}
+	_, err := s.Lookup(ctx, provider.GIPHY, []string{"dead-1", "dead-2"})
+	var pe *provider.Error
+	if !errors.As(err, &pe) || pe.Status != 500 {
+		t.Errorf("404, 404, 500: %v, want the 500", err)
+	}
+}
+
+// One dead ID of two: the other answers, so the dead one is missing.
+func TestLookupOneDeadOfTwo(t *testing.T) {
+	for _, ids := range [][]string{{"dead-1", "g1"}, {"g1", "dead-1"}} {
 		s, f := lookupSetup(provider.GIPHY)
 		got, err := s.Lookup(ctx, provider.GIPHY, ids)
 		found, unchecked := sorted(t, got)
-		if err != nil || len(f.batches) != 16 {
-			t.Fatalf("%s: %d requests, %v; want 16", name, len(f.batches), err)
+		if err != nil || !slices.Equal(found, []string{"g1"}) || len(unchecked) != 0 || len(f.batches) != 3 {
+			t.Errorf("%v: found %v, unchecked %v, %d requests, %v; want g1, none, 3", ids, found, unchecked, len(f.batches), err)
 		}
-		for _, id := range good(ids) {
-			if !slices.Contains(found, id) && !slices.Contains(unchecked, id) {
-				t.Errorf("%s: good %s is in neither list, so it reads as removed", name, id)
-			}
+	}
+}
+
+// Unusable items stay unchecked, also when a later request fails.
+func TestLookupUnusableKept(t *testing.T) {
+	s, f := lookupSetup(provider.GIPHY)
+	f.fail = func(n int) error {
+		if n == 3 {
+			return &provider.Error{Kind: provider.RateLimited, Provider: provider.GIPHY}
 		}
-		if name == "all dead" && (len(found) != 0 || len(unchecked) != 100) {
-			t.Errorf("all dead: %d found, %d unchecked; want 0 and 100", len(found), len(unchecked))
-		}
+		return nil
+	}
+	got, err := s.Lookup(ctx, provider.GIPHY, []string{"bad-1", "g1", "dead-1", "g2"}) // 404, [bad-1 g1] ok, 429
+	found, unchecked := sorted(t, got)
+	if err != nil || !slices.Equal(found, []string{"g1"}) || !slices.Equal(unchecked, []string{"bad-1", "dead-1", "g2"}) {
+		t.Errorf("found %v, unchecked %v, %v", found, unchecked, err)
 	}
 }
 
@@ -174,6 +234,9 @@ func TestLookup429Midway(t *testing.T) {
 	if err != nil || len(found) != 50 || len(unchecked) != 50 || len(f.batches) != 3 {
 		t.Fatalf("%d found, %d unchecked, %d requests, %v; want 50, 50, 3, nil", len(found), len(unchecked), len(f.batches), err)
 	}
+	if got.Limited == nil || got.Limited.Kind != provider.RateLimited || got.Limited.RetryAfterSec != 120 {
+		t.Errorf("Limited = %+v, want the 429 and its wait", got.Limited)
+	}
 	got, err = s.Lookup(ctx, provider.GIPHY, ids[:2])
 	_ = rateLimited(t, err)
 	if found, unchecked := sorted(t, got); len(found)+len(unchecked) != 0 || len(f.batches) != 3 {
@@ -181,7 +244,7 @@ func TestLookup429Midway(t *testing.T) {
 	}
 }
 
-// An error on the first request is returned and never split, so nothing reads as removed.
+// Any other error on the first request is returned and not split, so nothing reads as removed.
 func TestLookupFirstError(t *testing.T) {
 	for _, e := range []*provider.Error{
 		{Kind: provider.HTTP, Status: 500}, {Kind: provider.HTTP, Status: 200}, {Kind: provider.Network},
@@ -194,12 +257,57 @@ func TestLookupFirstError(t *testing.T) {
 			t.Errorf("%s %d: %v, %d requests; want the error, 1", e.Kind, e.Status, err, len(f.batches))
 		}
 	}
-	// Clips: a 404 means "not approved", not "one Clip is gone": no split.
+}
+
+// One dead Clip does not hide the others: Clips batches split as GIF batches do.
+func TestLookupClipsSplit(t *testing.T) {
+	for _, status := range []int{404, 400} {
+		for _, dead := range [][]int{{0}, {37}, {99}} {
+			s, f := lookupSetup(provider.Clips)
+			f.status404 = status
+			ids := numbered(100, dead...)
+			got, err := s.Lookup(ctx, provider.Clips, ids)
+			found, unchecked := sorted(t, got)
+			if err != nil || !slices.Equal(found, good(ids)) || len(unchecked) != 0 {
+				t.Errorf("%d at %v: %d found, unchecked %v, %d requests, %v; want the others, none", status, dead, len(found), unchecked, len(f.batches), err)
+			}
+		}
+	}
+	// Three dead, in three quarters: the fourth quarter answers, so the lookup goes on past 7 requests.
 	s, f := lookupSetup(provider.Clips)
-	_, err := s.Lookup(ctx, provider.Clips, []string{"dead-1", "a"})
-	var pe *provider.Error
-	if !errors.As(err, &pe) || pe.Status != 404 || len(f.batches) != 1 {
-		t.Errorf("clips 404: %v, %d requests; want the 404, 1", err, len(f.batches))
+	ids := numbered(100, 0, 30, 60)
+	got, err := s.Lookup(ctx, provider.Clips, ids)
+	found, unchecked := sorted(t, got)
+	if err != nil || len(f.batches) != 16 {
+		t.Fatalf("three dead: %d requests, %v; want 16", len(f.batches), err)
+	}
+	for _, id := range good(ids) {
+		if !slices.Contains(found, id) && !slices.Contains(unchecked, id) {
+			t.Errorf("three dead: good %s reads as removed", id)
+		}
+	}
+}
+
+// A Clips lookup answered 404 with nothing succeeding is the key's answer ("not approved"), even for
+// one ID, and costs at most 7 of the hour's 100 requests. 401 and 403 cost one.
+func TestLookupClipsRefused(t *testing.T) {
+	for _, tc := range []struct {
+		kind             provider.Kind
+		status, n, spent int
+	}{
+		{provider.HTTP, 404, 1, 1},
+		{provider.HTTP, 404, 2, 3},
+		{provider.HTTP, 404, 100, 7},
+		{provider.KeyRejected, 401, 100, 1},
+		{provider.KeyRejected, 403, 100, 1},
+	} {
+		s, f := lookupSetup(provider.Clips)
+		e := &provider.Error{Kind: tc.kind, Provider: provider.Clips, Status: tc.status}
+		f.fail = func(int) error { return e }
+		got, err := s.Lookup(ctx, provider.Clips, numbered(tc.n))
+		if !errors.Is(err, e) || len(got.Items) != 0 || len(f.batches) != tc.spent {
+			t.Errorf("%d for %d IDs: %+v, %v, %d requests; want the error, %d", tc.status, tc.n, got, err, len(f.batches), tc.spent)
+		}
 	}
 }
 

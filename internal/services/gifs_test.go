@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -121,6 +122,29 @@ func TestDetailsMissingIDs(t *testing.T) {
 	}
 }
 
+// An item GIPHY returned that Gifsmith cannot use was not removed: it comes back unchecked.
+func TestDetailsUnusableItems(t *testing.T) {
+	const whole = `"images":{"fixed_width":{"url":"https://m/p.gif"},"original":{"url":"https://m/o.gif"}}`
+	const mp4 = `"video":{"assets":{"720p":{"url":"https://m/v.mp4"}}}`
+	for p, items := range map[string]string{
+		"giphy": `{"id":"ok",` + whole + `},{"id":"nopreview","images":{"original":{"url":"https://m/o.gif"}}},` +
+			`{"id":"nofile","images":{"fixed_width":{"url":"https://m/p.gif"}}},{"id":"oddshape","images":[]}`,
+		"clips": `{"id":"ok",` + whole + `,` + mp4 + `},{"id":"nopreview",` + mp4 + `},` +
+			`{"id":"nofile",` + whole + `},{"id":"oddshape",` + whole + `,"video":[]}`,
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, `{"data":[`+items+`,null],"meta":{"status":200,"response_id":"r"}}`)
+		}))
+		t.Cleanup(srv.Close)
+		f := storedKey(t, srv.URL, "uat-key-123")
+		got, err := f.gifs.Details(context.Background(), p, []string{"ok", "nopreview", "nofile", "oddshape", "gone"})
+		slices.Sort(got.Unchecked)
+		if err != nil || len(foundByID(t, got)) != 1 || !slices.Equal(got.Unchecked, []string{"nofile", "nopreview", "oddshape"}) {
+			t.Errorf("%s: %+v, %v; want ok found, three unchecked, gone in neither", p, got, err)
+		}
+	}
+}
+
 func TestDetailsErrors(t *testing.T) {
 	for id, want := range map[string]struct {
 		kind   provider.Kind
@@ -181,16 +205,50 @@ func TestDetailsRejectedKey(t *testing.T) {
 	}
 }
 
-// A refused Clips lookup is about Clips approval: the GIPHY key is not marked, and nothing is split.
+// One dead Clip among saved ones: the others load, and the key is not called unapproved.
+func TestDetailsOneDeadClip(t *testing.T) {
+	f := storedKey(t, "", "uat-key-123")
+	got, err := f.gifs.Details(context.Background(), "clips", []string{"notfound-1", "clip-2"})
+	if err != nil || len(foundByID(t, got)) != 1 || len(got.Unchecked) != 0 {
+		t.Errorf("Details = %+v, %v; want clip-2 found, notfound-1 in neither", got, err)
+	}
+}
+
+// IN-03: a 401 for a key that was replaced while the request was out says nothing about the new one.
+func TestReplacedKeyNotMarkedRejected(t *testing.T) {
+	ctx := context.Background()
+	for name, call := range map[string]func(settingsFixture) error{
+		"search":   func(f settingsFixture) error { _, err := f.gifs.Search(ctx, "giphy", "cats", ""); return err },
+		"trending": func(f settingsFixture) error { _, err := f.gifs.Trending(ctx, "giphy", ""); return err },
+		"details":  func(f settingsFixture) error { _, err := f.gifs.Details(ctx, "giphy", []string{"a"}); return err },
+	} {
+		var f settingsFixture
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if err := f.svc.Keys.Set(provider.GIPHY, "new-key-456"); err != nil {
+				t.Error(err)
+			}
+			w.WriteHeader(http.StatusUnauthorized)
+		}))
+		t.Cleanup(srv.Close)
+		f = storedKey(t, srv.URL, "old-key-123")
+		wantProviderErr(t, call(f), provider.KeyRejected, provider.GIPHY, 401)
+		if f.svc.Keys.Rejected(provider.GIPHY) {
+			t.Errorf("%s: the old key's 401 marked the new key rejected", name)
+		}
+	}
+}
+
+// A refused Clips lookup is about Clips approval: the GIPHY key is not marked.
 func TestDetailsClipsRefused(t *testing.T) {
 	for _, tc := range []struct {
 		name, key, id string
 		denied        bool
 		status        int
+		requests      int32
 	}{
-		{"401", "bad-key-123", "clip-1", false, 401},
-		{"403", "uat-key-123", "clip-1", true, 403},
-		{"404", "uat-key-123", "notfound-1", false, 404},
+		{"401", "bad-key-123", "clip-1", false, 401, 1},
+		{"403", "uat-key-123", "clip-1", true, 403, 1},
+		{"404", "uat-key-123", "notfound-1", false, 404, 3}, // the batch, then each ID
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var hits atomic.Int32
@@ -201,13 +259,13 @@ func TestDetailsClipsRefused(t *testing.T) {
 			}))
 			t.Cleanup(srv.Close)
 			f := storedKey(t, srv.URL, tc.key)
-			_, err := f.gifs.Details(context.Background(), "clips", []string{tc.id, "clip-2"})
+			_, err := f.gifs.Details(context.Background(), "clips", []string{tc.id, "notfound-2"})
 			wantProviderErr(t, err, provider.ClipsDisabled, provider.Clips, tc.status)
 			if f.svc.Keys.Rejected(provider.GIPHY) {
 				t.Error("a refused Clips lookup marked the GIPHY key rejected")
 			}
-			if hits.Load() != 1 || f.probes.Load() != 0 {
-				t.Errorf("%d requests, %d probes; want 1 and 0", hits.Load(), f.probes.Load())
+			if hits.Load() != tc.requests || f.probes.Load() != 0 {
+				t.Errorf("%d requests, %d probes; want %d and 0", hits.Load(), f.probes.Load(), tc.requests)
 			}
 		})
 	}

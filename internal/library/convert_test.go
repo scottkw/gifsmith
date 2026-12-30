@@ -639,6 +639,9 @@ func dryRun(from, work string) (lines []string, err error) {
 		}
 		before[name] = f.Items
 	}
+	if len(before) == 0 {
+		return nil, errors.New("neither favorites.json nor recents.json is in that folder")
+	}
 	if u := s.Snapshot().Unreadable; len(u) != 0 {
 		return nil, fmt.Errorf("could not convert %v", u)
 	}
@@ -702,6 +705,13 @@ func vendorFile(t *testing.T, es []oldEntry) []byte {
 		}
 	}
 	return oldFile(t, es)
+}
+
+// IN-04: a folder with neither list must not pass for a checked library.
+func TestLibraryCopyEmptyFolder(t *testing.T) {
+	if lines, err := dryRun(t.TempDir(), t.TempDir()); err == nil {
+		t.Errorf("an empty folder passed: %q", lines)
+	}
 }
 
 func TestLibraryCopyOnMadeFolder(t *testing.T) {

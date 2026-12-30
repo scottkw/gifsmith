@@ -148,6 +148,16 @@ eq(await selected(), "tile-2", "panel show at 9 minutes moved the selection");
 await minutes(2);
 await refetched(show, "giphy", "panel show at 11 minutes");
 
+// 2b. A library hotkey on a hidden panel: the show event names the tab that follows, so no page is
+// asked for the provider tab left behind. That tab fetches when it is next shown.
+await minutes(11);
+await unasked(async () => {
+  await page.evaluate(`window._wails.dispatchWailsEvent({ name: "panel:show", data: "favorites" });
+    window._wails.dispatchWailsEvent({ name: "panel:open-tab", data: { tab: "favorites", wasVisible: false } });`);
+  await placeholder("Search Favorites");
+}, "Open Favorites over old results");
+await refetched(giphy, "giphy", "GIPHY after the Favorites hotkey");
+
 // 3. Nothing changes while the results stay on screen, whatever else happens.
 await right();
 const onScreen = await shown();

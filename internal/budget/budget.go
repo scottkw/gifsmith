@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"gifsmith/internal/provider"
+	"gifsmith/internal/search"
 	"gifsmith/internal/settings"
 )
 
@@ -121,7 +122,9 @@ func (c *Counter) Record(p provider.ID, status int) {
 			for i := range k.Calls {
 				k.Calls[i].OK = false
 			}
-		case ok:
+		// Only a request sent after the 429 lifts it. For a block's length Go sends none (and one already
+		// out answers within the client's 15 s), so a success sooner than that was sent before.
+		case ok && now-k.LimitedAt >= search.MinBlock.Milliseconds():
 			k.LimitedAt = 0
 		}
 		successes := 0

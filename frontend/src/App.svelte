@@ -375,6 +375,7 @@
     // IN-04: Clips just became enabled, so an error stored before (e.g. GIPHY offline at boot) is stale.
     // Only on enabled: clearing on 'unknown' would re-probe after every failed probe.
     if (clipsEnabled && clipsState !== before && states.clips.status === 'error') setResults('clips', null, null);
+    if (libTab) return; // the box holds the library's filter; switchTo starts Clips when it is shown
     // The Clips probe settled while Clips is on screen: its grid, or a new start for an unknown result.
     if (active === 'clips' && clipsEnabled) show('clips');
     else if (active === 'clips' && clipsState === 'unknown' && states.clips.status !== 'error') bootClips();
@@ -418,7 +419,7 @@
     readRequests();
     // Old calls drop out of the hour without any new one: read again each minute while visible.
     setInterval(() => document.hidden || readRequests(), 60_000);
-    Events.On('panel:show', () => {
+    Events.On('panel:show', (e) => {
       readRequests();
       clearTimeout(hideTimer); // a copy just before this show must not hide the panel again (02 IN-07)
       menuOpen = detailsOpen = false; // never reopen on their own
@@ -433,7 +434,8 @@
       // Registering the hotkey at launch emits no settings:changed, so the first snapshot can be too old.
       const seen = settingsEvents;
       snapshot().then((s) => seen === settingsEvents && onSettings(s), () => {});
-      if (!libTab && (dropOld(active) || states[active].stale)) show(active);
+      // e.data names a library tab that panel:open-tab switches to next: nothing is fetched behind it.
+      if (!libTab && !e.data && (dropOld(active) || states[active].stale)) show(active);
       if (card) setup?.focus();
       else {
         input.focus();
@@ -615,7 +617,7 @@
     }
     const n = Math.min(library.searches[active]?.length ?? 0, CHIP_MAX);
     chip = Math.min(chip, n - 1);
-    if (chip < 0 && gridShown) selected = 0;
+    if (chip < 0 && gridShown && !libTab) selected = 0;
   }
 
   // Fetches p's first page for the current query: search, trending, or (Finer Gifs) nothing.
@@ -682,7 +684,7 @@
   // S1c: the card gives way at once to that provider's trending page (seeded by verification).
   async function keySaved(p: 'giphy' | 'klipy') {
     await refreshProviders();
-    if (p === active) query = '';
+    if (p === active && !libTab) query = ''; // on a library tab the box is its filter
     if (p === 'giphy') setResults('clips', null, null); // Clips use this key: drop the old key's results and errors
     setResults(p, null, null);
     runFirst(p, '');
@@ -733,7 +735,7 @@
     s.pageErr = null;
     s.err = null;
     s.status = !page ? 'idle' : s.items.length ? 'ready' : 'empty';
-    if (p === active) {
+    if (p === active && !libTab) { // a library tab keeps its selection; switchTo picks the first tile later
       selected = s.items.length ? 0 : -1;
       menuOpen = detailsOpen = false; // its item is gone
     }
