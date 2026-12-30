@@ -19,8 +19,144 @@ API = "https://api.giphy.com"
 MADE_UP = "zzzzNotARealGif0000"
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):  # the 3xx comes back as an error; the key goes nowhere else
+        return None
+
+
+def get(base, path, params):
+    """One request: (status, headers, body)."""
+    # ProxyHandler({}): no proxy is read from the environment, so the address is the only destination.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
+    try:
+        with opener.open(base + path + "?" + urllib.parse.urlencode(params), timeout=15) as response:
+            return response.status, response.headers, response.read()
+    except urllib.error.HTTPError as error:
+        return error.code, error.headers, error.read()
+
+
+def request(label, base, path, params):
+    """get() that prints the status, or the type of what went wrong: an exception's text can hold the URL."""
+    try:
+        status, headers, body = get(base, path, params)
+    except Exception as error:
+        print("%s: no answer (%s)" % (label, type(error).__name__))
+        return None, {}, b""
+    print("%s: HTTP %d" % (label, status))
+    return status, headers, body
+
+
+def answered(body):
+    """(data as a list, whether meta.response_id is set). Raises on anything that is not JSON."""
+    parsed = json.loads(body)
+    data = parsed.get("data")
+    return data if isinstance(data, list) else [], bool((parsed.get("meta") or {}).get("response_id"))
+
+
+def limit_headers(headers):
+    # Numbers only: the output is pasted into a chat.
+    found = ["%s %s" % (name, value if re.fullmatch(r"[0-9]{1,12}", value) else "(not a number)")
+             for name, value in headers.items() if re.search("limit|remaining|reset|retry", name, re.I)]
+    print("   limit headers: %s" % (", ".join(found) or "none"))
+
+
+def yes(value):
+    return "yes" if value else "no"
+
+
+def trending(base, key):
+    """30 real IDs, or none."""
+    status, headers, body = request("1. Trending", base, "/v1/gifs/trending", {"api_key": key, "limit": 30})
+    if status != 200:
+        if status is not None:
+            limit_headers(headers)
+        return []
+    return [item["id"] for item in answered(body)[0] if item and item.get("id")][:30]
+
+
+def lookup(base, key, real):
+    asked = real[:3] + [MADE_UP] + real[3:]
+    # Exactly the app's parameters: no rating, and limit = the number of IDs.
+    params = {"api_key": key, "ids": ",".join(asked), "limit": len(asked)}
+    status, headers, body = request("2. Lookup by ID", base, "/v1/gifs", params)
+    if status is None:
+        return
+    if status == 200:
+        data, response_id = answered(body)
+        got = [item.get("id") for item in data if item]
+        back = [i for i in got if i in real]
+        print("   asked for %d, returned %d" % (len(asked), len(got)))
+        print("   real IDs that came back: %d of %d" % (len(back), len(real)))
+        if not back:
+            fate = "the whole answer came back empty"
+        elif any(not item or not item.get("id") or (item["id"] == MADE_UP and not item.get("images")) for item in data):
+            fate = "returned empty"
+        elif MADE_UP in got:
+            fate = "returned as if it were a GIF"
+        else:
+            fate = "left out"
+        print("   made-up ID: %s" % fate)
+        print("   order kept: %s" % (yes(back == [i for i in real if i in back]) if back else "nothing to compare"))
+        print("   response_id set: %s" % yes(response_id))
+    elif status in (400, 404):
+        print("   made-up ID: made the whole answer fail")
+    else:
+        print("   made-up ID: not known, the lookup did not succeed")
+    print("   answer size: %.2f MB" % (len(body) / 1e6))
+    limit_headers(headers)
+
+
+def clip_lookup(base, key, clip):
+    params = {"api_key": key, "ids": clip, "limit": 1}
+    status, headers, body = request("3. Clip lookup", base, "/v1/content", params)
+    if status != 200:
+        if status is not None:
+            limit_headers(headers)
+        return
+    found = [item for item in answered(body)[0] if item and item.get("id") == clip]
+    assets = ((found[0].get("video") or {}).get("assets") or {}) if found else {}
+    print("   the Clip came back: %s" % yes(found))
+    # The renditions Gifsmith copies (clipRendition in internal/provider/giphy).
+    print("   it has an MP4: %s" % yes(any((assets.get(k) or {}).get("url") for k in ("720p", "480p", "1080p", "360p"))))
+
+
+def clip_id(typed):
+    """The ID of a giphy.com/clips address (the part after its last hyphen), or the ID itself; "" = skip."""
+    last = typed.strip().split("?")[0].rstrip("/").split("/")[-1].split("-")[-1]
+    return last if re.fullmatch("[A-Za-z0-9]+", last) else ""
+
+
 def main(argv, base=API):
-    return 1
+    # base is for the self-test only: no option or variable reaches it, and only this machine may replace GIPHY.
+    if base != API and not base.startswith("http://127.0.0.1:"):
+        return 2
+    if argv:
+        print("Never pass the key as an argument: run python3 -I scripts/giphy-check.py and type it when asked.")
+        return 2
+    try:
+        warnings.simplefilter("error", getpass.GetPassWarning)  # raised before a key would be read with echo
+        key = getpass.getpass("GIPHY API key (nothing shows as you type): ").strip()
+        if not key:
+            print("No key typed. Nothing was sent.")
+            return 1
+        typed = input("A Clip from giphy.com/clips (address or ID), or Enter to skip: ")
+        clip = clip_id(typed)
+        if typed.strip() and not clip:
+            print("That is not a Clip address or ID, so the Clip lookup is left out.")
+        real = trending(base, key)
+        if real:
+            lookup(base, key, real)
+            if clip:
+                clip_lookup(base, key, clip)
+            else:
+                print("3. Clip lookup: skipped (no Clip given)")
+        else:
+            print("No IDs to look up, so requests 2 and 3 were not sent.")
+        print("Copy the lines above into the chat.")
+        return 0 if real else 1
+    except BaseException as error:  # never a message or a traceback
+        print("Stopped: %s" % type(error).__name__)
+        return 1
 
 
 def self_test():
@@ -54,6 +190,8 @@ def self_test():
             return 404, {"Retry-After": "30"}, {}
         if mode[0] == "synthetic":
             return 200, {}, {"data": [], "meta": {"status": 200, "response_id": ""}}
+        if mode[0] == "hollow":  # the unknown ID comes back as an object with no images
+            return 200, {}, {"data": [{"id": i} if i == MADE_UP else {"id": i, "images": {"original": {}}} for i in asked], "meta": meta}
         if mode[0] == "null":
             data = [None if i == MADE_UP else {"id": i} for i in reversed(asked)]
         else:  # "omit": the unknown ID is left out. The answer also repeats the key, which must not be printed.
@@ -102,6 +240,7 @@ def self_test():
             "3. Clip lookup: HTTP 200", "the Clip came back: yes", "it has an MP4: yes"]),
         ("unknown ID as null", "null", "", 2, [
             "asked for 31, returned 30", "made-up ID: returned empty", "order kept: no", "3. Clip lookup: skipped"]),
+        ("unknown ID as an empty object", "hollow", "", 2, ["asked for 31, returned 31", "made-up ID: returned empty", "order kept: yes"]),
         ("whole answer 404", "404", "", 2, [
             "2. Lookup by ID: HTTP 404", "made-up ID: made the whole answer fail", "limit headers: Retry-After 30"]),
         ("empty answer without response_id", "synthetic", "", 2, [
@@ -111,7 +250,7 @@ def self_test():
         ("no Clip given", "omit", "", 2, ["3. Clip lookup: skipped"]),
         ("a redirect", "redirect first", clip, 1, ["1. Trending: HTTP 302"]),
         ("a redirected lookup", "redirect lookup", "", 2, ["2. Lookup by ID: HTTP 302"]),
-        ("a connection error", "closed", clip, 0, ["1. Trending: no answer (URLError)"]),
+        ("a connection error", "closed", clip, 0, ["1. Trending: no answer (URLError)\nNo IDs to look up"]),
         ("echo cannot be turned off", "no echo", "", 0, ["Stopped: GetPassWarning"]),
         ("a key as an argument", "argument", "", 0, ["Never pass the key"]),
     ]
