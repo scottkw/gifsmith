@@ -38,7 +38,7 @@ Shipped in v1.0 (Phases 1–3 entries below were validated by phase; all 49 v1 r
 
 ### Active
 
-None. GitHub's signing secrets hold the certificate that expires 2028-01-27 (replaced 2026-12-30; no release run has used it yet).
+None. GitHub's signing secrets hold the certificate that expires 2028-01-27 (replaced 2026-12-30, proven by dry run 52842474799 on 2026-12-31).
 
 Deferred: the rest of the paste matrix (Slack, Discord, Telegram, Safari and Chrome composers; 21 PENDING cells).
 
